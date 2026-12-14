@@ -27,41 +27,63 @@ Share a gallery link with a client. They browse a fast photo grid, pick favorite
 - **Originals** go straight from the photographer's browser into their Google Drive. Palla only asks for access to files it creates (`drive.file`), never the whole Drive.
 - **Web-sized copies** are made in the browser during upload and stored on the server's disk, so galleries load fast.
 - **Downloads** stream the original from Drive through the server when a client asks for it.
-- Everything runs on one self-hosted Debian server with Docker Compose.
+- The backend is a single Go binary with the web app embedded. It runs under systemd on a Debian server at home, reachable through Cloudflare Tunnel (no open ports).
 
 ## Stack
 
-TypeScript · React + Vite · Hono on Node.js 22 · PostgreSQL 16 (Drizzle) · Caddy · Docker Compose · Google OAuth + Drive API
+**Backend:** Go (stdlib `net/http`, pgx + sqlc, goose) · **Frontend:** React + TypeScript + Vite, embedded in the Go binary · **Data:** PostgreSQL 17 · **Infra:** systemd on Debian, Cloudflare Tunnel · Google OAuth + Drive API
 
 ## Repository layout (planned)
 
 ```
 docs/architecture.md   design and decisions
-docker-compose.yml     caddy, app, postgres
-Caddyfile              TLS and reverse proxy
-migrations/            database migrations
-scripts/               deploy, backup, media rebuild
-src/server/            API, image and download routes, scheduled jobs
-src/web/               React app (dashboard, client gallery, uploader)
-src/shared/            shared types
+cmd/palla/             entry point (serve, media rebuild)
+internal/              server code: http api, auth, google, gallery, media, download, jobs
+db/                    migrations and SQL queries (sqlc)
+web/                   React app (dashboard, client gallery, uploader)
+deploy/                systemd units, cloudflared config, env example
+scripts/               server setup, deploy, backup
 ```
 
-## Getting started (planned)
+## Local development on macOS (planned)
 
-Prerequisites:
-- A Debian server with Docker and Docker Compose
-- A domain pointing at the server (needed for HTTPS and Google sign-in)
-- A Google Cloud project with the Drive API enabled and an OAuth client (web application)
-- Node.js 22 for local development
+No Docker needed.
 
-Setup steps will be filled in once the project is scaffolded. Configuration goes in `.env` (see `.env.example`):
+```sh
+# one-time
+brew install go node postgresql@17
+brew services start postgresql@17
+createdb palla_dev
+createdb palla_test
+cp .env.local.example .env.local     # fill in the dev Google OAuth client
+
+# every day: two terminals
+go run ./cmd/palla serve             # API on http://localhost:8080
+cd web && npm install && npm run dev # app on http://localhost:5173 (proxies API calls to :8080)
+
+# tests
+go test ./...
+cd web && npm test
+```
+
+Google setup for dev: create a separate OAuth client ("Palla dev", type Web application) with the redirect URI `http://localhost:5173/auth/google/callback`. Keep the consent screen in Testing mode and add your Google account as a test user. Dev uploads go to a `Palla (dev)` folder in your Drive.
+
+## Production (planned)
+
+- One-time: `scripts/server-setup.sh` on the Debian server installs Postgres and cloudflared, creates the `palla` user and database, installs the systemd units, and enables the firewall.
+- Deploy from the Mac: `scripts/deploy.sh` builds the web app, cross-compiles the Go binary for Linux, copies it to the server and restarts the service.
+- Config lives in `/etc/palla/palla.env` on the server (see `deploy/palla.env.example`).
+
+## Configuration
 
 | Name | Purpose |
 |---|---|
-| `PUBLIC_URL` | e.g. `https://palla.example` |
+| `PUBLIC_URL` | e.g. `https://gallery.example.com` (dev: `http://localhost:5173`) |
+| `LISTEN_ADDR` | default `127.0.0.1:8080` |
+| `DATABASE_URL` | Postgres connection |
+| `MEDIA_DIR` | where web-sized copies live (prod `/var/lib/palla/media`, dev `./.data/media`) |
 | `GOOGLE_CLIENT_ID` | OAuth client |
 | `GOOGLE_CLIENT_SECRET` | OAuth client |
-| `TOKEN_ENCRYPTION_KEY` | Encrypts stored Google tokens |
-| `COOKIE_SIGNING_KEY` | Signs session and gallery-access cookies |
-| `DATABASE_URL` | Postgres connection |
-| `MEDIA_DIR` | Where web-sized copies live (default `/var/lib/palla/media`) |
+| `DRIVE_ROOT_NAME` | Drive folder name, default `Palla` (dev: `Palla (dev)`) |
+| `TOKEN_ENCRYPTION_KEY` | encrypts stored Google tokens |
+| `COOKIE_SIGNING_KEY` | signs session and gallery-access cookies |

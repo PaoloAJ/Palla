@@ -1,0 +1,18 @@
+# Local planning notes
+docs/superpowers/
+
+# Local config and data
+.env
+.env.local
+.data/
+
+# Build output
+bin/
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

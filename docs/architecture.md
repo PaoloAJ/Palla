@@ -20,7 +20,7 @@ Rollout: the founder uses it first, then it opens to other photographers who sig
 - Gallery settings: password (optional), expiry date (optional), cover photo, downloads on/off.
 - Clients open a link, enter the password if set, browse a fast photo grid, favorite photos (identified by email), download single photos or the whole gallery as a zip.
 - Photographer sees favorites per client and can copy the filenames (for filtering in Lightroom).
-- Runs on a single self-hosted Debian server.
+- Runs on a single self-hosted Debian server at the owner's home, on a subdomain of a domain they own.
 
 **Non-goals (v1)**
 - Drive → site sync. Photos added to the Drive folder outside Palla do **not** appear in the gallery. (Decided: one-way for now.)
@@ -50,71 +50,93 @@ Drive download links need auth, expire, and are rate-limited. Clients never load
 ### Server bandwidth
 All client traffic goes through the Debian server: browsing (web-sized copies) and full-res downloads (streamed from Drive). The server's **upload bandwidth** caps how fast clients can download. Originals do *not* pass through the server on the way in: the photographer's browser uploads them straight to Drive.
 
+The server is on a **home internet connection**: the home *upload* speed (often far lower than download on cable/DSL; symmetric on fiber) is the ceiling for client downloads, and a power or internet outage takes galleries offline.
+
 ### Public HTTPS
-Google OAuth requires an HTTPS redirect URL on a real domain. The server needs a domain pointing at it (or a tunnel, see §10).
+Google OAuth requires an HTTPS redirect URL on a real domain. Palla runs on a subdomain of a domain the owner already has (e.g. `gallery.example.com`). Traffic reaches the home server through Cloudflare Tunnel, which also provides TLS (§10).
 
 ## 4. Approaches considered
 
-| | A. Node app + Postgres on own Debian server (**chosen**) | B. Cloudflare Workers + D1 + R2 | C. Next.js on Vercel + Postgres |
+### Hosting
+
+| | A. Own Debian server (**chosen**) | B. Cloudflare Workers + D1 + R2 | C. Next.js on Vercel + Postgres |
 |---|---|---|---|
-| Hosting | Your Debian server | Cloudflare | Vercel |
 | Web-sized copies | Local disk | R2 | Vercel Blob / S3 |
 | Downloads | Streamed through your server | Streamed through Worker, no egress fee | Streamed through functions, paid bandwidth |
-| Resizing | Browser at upload; `sharp` on server for rebuilds | Browser only | Server |
 | Ops | You run the box (updates, backups, uptime) | Almost none | Almost none |
 | Monthly cost | Server you already have | ~$5–10 | Grows with download bandwidth |
 
-**Why A:** decided by the owner: Palla is hosted on their own Debian server. It also gives full control and no per-GB charges beyond what the server's connection includes. B was the earlier draft; C works against the price goal.
+**Why A:** decided by the owner: Palla is hosted on their own Debian server. Full control, and no per-GB charges beyond what the server's connection includes. B was the earlier draft; C works against the price goal.
+
+### Backend language
+
+Decided by the owner: Go or Rust, for performance. **Go chosen.**
+
+| | Go (**chosen**) | Rust | Node/TypeScript (earlier draft) |
+|---|---|---|---|
+| Google libraries | Official (`x/oauth2`, `google.golang.org/api/drive/v3`) | Unofficial, generated crates | Official |
+| Streaming / zip | Stdlib (`net/http`, `io`, `archive/zip`) | Excellent, more code (async) | Good |
+| Deploy | Single static binary, SPA embedded | Single binary | Runtime + node_modules |
+| Speed of building v1 | Fast | Slower (borrow checker, async) | Fastest |
+| Runtime performance | Far beyond what this workload needs | Highest | Adequate |
+
+**Why Go:** the server's work is I/O-bound: streaming originals from Drive and serving thumbnails from disk. The bottleneck is network bandwidth, not CPU, so Rust's extra headroom wouldn't show. Go has official Google clients and a stdlib that covers HTTP, streaming zip, crypto and embedding, which keeps dependencies small and v1 fast to build.
+
+The frontend stays React + TypeScript (it runs in the browser and does the image resizing).
 
 ## 5. System overview
 
 ```
- Photographer's browser                           Client's browser
- ┌────────────────────────┐                       ┌───────────────────┐
- │ React app (dashboard)  │                       │ React app (gallery)│
- │  - resizes images      │                       └─────────┬─────────┘
- │  - uploads originals ──┼───────────┐                     │
- └───────────┬────────────┘           │ direct resumable    │
-             │ HTTPS                  │ upload to Drive     │ HTTPS
-             ▼                        │                     ▼
- ┌────────────────────────────────────┼──────────────────────────────┐
- │ Debian server                      │                              │
- │  ┌─────────────┐                   │                              │
- │  │ Caddy       │ TLS, static SPA, reverse proxy                   │
- │  └──────┬──────┘                   │                              │
- │         ▼                          │                              │
- │  ┌──────────────────────────┐      │                              │
- │  │ Node app (Hono)          │      │                              │
- │  │  /api  /img  /dl         │──────┼──────► Google Drive API      │
- │  │  scheduled cleanup       │      │       (per photographer,     │
- │  └───┬──────────────┬───────┘      │        drive.file)           │
- │      ▼              ▼              │                              │
- │  ┌──────────┐  ┌───────────────┐   │                              │
- │  │ Postgres │  │ /var/lib/palla│   │                              │
- │  │          │  │  media (copies)│  │                              │
- │  └──────────┘  └───────────────┘   │                              │
- └────────────────────────────────────┴──────────────────────────────┘
+ Photographer's browser                      Client's browser
+ (React dashboard: resizes photos,           (React gallery)
+  uploads originals straight to Drive)             │
+        │                 │                        │
+        │                 │ HTTPS                  │ HTTPS
+        │                 ▼                        ▼
+        │        ┌──────────────────────────────────────────┐
+        │        │ Cloudflare: DNS, TLS                     │
+        │        └────────────────────┬─────────────────────┘
+        │                             │ Cloudflare Tunnel
+        │                             │ (outbound from home, no open ports)
+        │        ┌────────────────────▼─────────────────────┐
+        │        │ Debian server at home (systemd)          │
+        │        │                                          │
+        │        │  cloudflared ──► palla  127.0.0.1:8080   │
+        │        │                  /api /img /dl /auth     │
+        │        │                   │          │           │
+        │        │                   ▼          ▼           │
+        │        │             Postgres    /var/lib/palla/  │
+        │        │             (local)     media (copies)   │
+        │        └───────────────────┬──────────────────────┘
+        │ resumable upload           │ Drive API, owner's token
+        ▼                            ▼
+ ┌──────────────────────────────────────────────────────────┐
+ │ Google Drive: each photographer's own (drive.file)       │
+ └──────────────────────────────────────────────────────────┘
 ```
 
-Everything runs under Docker Compose: `caddy`, `app`, `postgres`. One repo, one `docker compose up -d`.
+Two systemd services run on the server, `cloudflared` and `palla`, plus Postgres from Debian packages. `palla` listens only on `127.0.0.1`; nothing on the server accepts connections from the internet. The React app is embedded in the `palla` binary.
 
 ## 6. Stack
 
 | Layer | Choice |
 |---|---|
-| Language | TypeScript everywhere |
-| Runtime | Node.js 22 LTS |
-| Frontend | React + Vite + React Router, built to static files served by Caddy |
-| API | Hono (`@hono/node-server`) |
-| DB | PostgreSQL 16, Drizzle ORM + migrations |
-| Web-sized copies | Local disk, Docker volume at `/var/lib/palla/media` |
+| Backend | Go (latest stable), one binary: `palla` |
+| HTTP | Stdlib `net/http` with Go 1.22+ route patterns; small hand-written middleware |
+| DB | PostgreSQL 17 via `pgx/v5`; type-safe queries generated by `sqlc`; migrations with `goose` (embedded, run on start) |
+| Google | `golang.org/x/oauth2/google`, `google.golang.org/api/drive/v3`; raw HTTP for opening resumable upload sessions |
+| Frontend | React + TypeScript + Vite + React Router; built to `web/dist` and embedded in the Go binary with `embed` |
+| Web-sized copies | Local disk at `/var/lib/palla/media` |
 | Auth | Google OAuth 2.0 authorization-code flow, our own session cookies |
-| Background | In-process scheduler (`croner`) for cleanup. No queue in v1. |
-| Image resizing | Browser at upload (`createImageBitmap` + `OffscreenCanvas`, EXIF via `exifr`); `sharp` on the server for rebuilds |
-| Zip | Streaming zip (`archiver`, store mode) |
-| Password hashing | Argon2id (`@node-rs/argon2`) |
-| Reverse proxy / TLS | Caddy (automatic Let's Encrypt) |
-| Deploy | Docker Compose on Debian |
+| Background | Goroutine with `time.Ticker` for cleanup. No queue in v1. |
+| Image resizing | Browser at upload (`createImageBitmap` + `OffscreenCanvas`, EXIF via `exifr`); pure-Go resize (`golang.org/x/image/draw`) for server-side rebuilds |
+| Zip | Stdlib `archive/zip`, `Store` method, streamed to the response |
+| Crypto | `crypto/aes` + GCM for tokens; Argon2id (`golang.org/x/crypto/argon2`) for gallery passwords |
+| Rate limiting | `golang.org/x/time/rate`, in memory |
+| Logging | Stdlib `log/slog` (JSON to stdout) |
+| Ingress / TLS | Cloudflare Tunnel (`cloudflared`); no reverse proxy on the server in v1 |
+| Deploy | systemd services on Debian; binary cross-compiled on the Mac (`CGO_ENABLED=0`) and copied over |
+| Local dev | Homebrew Postgres + Go + Node on macOS; no Docker |
 
 ## 7. Data model (Postgres)
 
@@ -200,14 +222,14 @@ Access tokens are refreshed on demand and cached (encrypted) until ~5 min before
 ### 8.3 Upload (site → Drive)
 For each dropped file, the browser runs up to 3 files in parallel:
 1. **Resize locally:** decode with `createImageBitmap` (respects EXIF orientation), render `s/m/l` on `OffscreenCanvas`, read dimensions and capture date.
-2. **Register:** `POST /api/galleries/:id/photos` with filename, size, mime, dimensions. The server inserts a `photos` row (`uploading`) and opens a **Drive resumable upload session** (parent = gallery folder) with the photographer's token, sending the browser's `Origin` so the session URL can be used cross-origin. Returns `{ photoId, uploadUrl }`.
+2. **Register:** `POST /api/galleries/:id/photos` with filename, size, mime, dimensions. The server inserts a `photos` row (`uploading`) and opens a **Drive resumable upload session** (parent = gallery folder) with the photographer's token, sending the browser's `Origin` so the session URL can be used cross-origin. This is a direct `POST https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable` (the Go Drive client handles uploads internally and doesn't expose the session URL); the `Location` header is the session URL. Returns `{ photoId, uploadUrl }`.
 3. **Upload original:** the browser PUTs the file straight to `uploadUrl` in chunks (e.g. 8 MB), resuming on failure. Originals never pass through our server.
 4. **Upload copies:** `PUT /api/photos/:id/sizes/:size` → written to the media directory.
 5. **Complete:** `POST /api/photos/:id/complete` with the Drive file ID; the server confirms it with `files.get` and marks the photo `ready`.
 
 A scheduled job deletes `uploading` rows older than 24 h along with their media files.
 
-*To verify in the first spike:* direct browser upload to a Drive resumable session URL (CORS behaviour). Fallback: send originals through the server (browser → server → Drive, streamed, not buffered) and resize them there with `sharp`. That costs server bandwidth in both directions but removes the browser-side dependency.
+*To verify in the first spike:* direct browser upload to a Drive resumable session URL (CORS behaviour). Fallback: send originals through the server (browser → server → Drive, streamed, not buffered) and resize them there. That costs server bandwidth in both directions but removes the browser-side dependency.
 
 Errors to surface clearly: Drive storage full (`storageQuotaExceeded`), revoked access, unsupported file type.
 
@@ -215,7 +237,7 @@ Errors to surface clearly: Drive storage full (`storageQuotaExceeded`), revoked 
 1. `/g/:slug` loads the SPA; it calls `GET /api/public/galleries/:slug`.
 2. If the gallery has a password, the client posts it; on success the server sets a signed, gallery-scoped cookie. Attempts are rate-limited per IP + gallery.
 3. Expired galleries return a "gallery expired" page.
-4. Images load from `/img/:photoId/:size`; the app checks access, then streams the file from disk with `Cache-Control: private, max-age=…` and an `ETag`. (Optimization later: let Caddy serve the file after the app approves it.)
+4. Images load from `/img/:photoId/:size`; the app checks access, then serves the file from disk with `http.ServeContent` (handles `ETag`, `If-None-Match` and range requests) and `Cache-Control: private, max-age=…`.
 
 ### 8.5 Favorites
 Client enters an email once per gallery → `gallery_visitors` row + cookie. Toggling a heart writes to `favorites`. The photographer's dashboard lists favorites per visitor with a "copy filenames" button (comma-separated, Lightroom-friendly).
@@ -231,27 +253,60 @@ Client enters an email once per gallery → `gallery_visitors` row + cookie. Tog
 - Photographer deletes their account → revoke the Google token, delete all their rows and media; leave their Drive untouched.
 
 ### 8.8 Rebuilding copies
-`npm run media:rebuild [--gallery <id>]` downloads originals from Drive and regenerates the web-sized copies with `sharp`. Used after a disk loss or when sizes/quality change. This is why the media directory doesn't need backing up.
+`palla media rebuild [--gallery <id>]` (a subcommand of the same binary) downloads originals from Drive and regenerates the web-sized copies. Used after a disk loss or when sizes/quality change. This is why the media directory doesn't need backing up.
 
 ## 9. Security
 
-- Secrets (Google client secret, token-encryption key, cookie-signing key, DB password) live in a `.env` file on the server (`chmod 600`), never in the repo.
-- Refresh/access tokens encrypted at rest with AES-256-GCM (Node `crypto`).
+- Secrets (Google client secret, token-encryption key, cookie-signing key, DB password) live in `/etc/palla/palla.env` (`root:palla`, `0640`), loaded by systemd, never in the repo.
+- Refresh/access tokens encrypted at rest with AES-256-GCM.
 - Gallery passwords hashed with Argon2id.
 - Cookies: `HttpOnly`, `Secure`, `SameSite=Lax`; mutating requests also check `Origin`.
 - Gallery slugs and photo IDs are unguessable; every `/img` and `/dl` request is access-checked anyway.
 - Never hand a photographer's Google token to a client browser.
 - In-memory rate limiting on auth, password and download endpoints (fine for a single process).
-- Server: only ports 80/443 open (or none, with a tunnel); Postgres not exposed outside Docker; unattended security upgrades on Debian.
+- Server: no inbound ports open to the internet (Cloudflare Tunnel dials out); `ufw` denies inbound except SSH from the LAN; `palla` and Postgres listen on localhost only; `palla` runs as an unprivileged user with systemd hardening; `unattended-upgrades` keeps Debian packages patched.
 
 ## 10. Deployment and operations
 
-- **Domain + TLS:** a domain (e.g. `palla.example`) pointing at the server; Caddy obtains certificates automatically. If the server sits behind a home router or you'd rather not open ports, use Cloudflare Tunnel instead. Note that Cloudflare's terms restrict serving large volumes of images/downloads through the free tunnel, so check this before relying on it for downloads.
-- **Processes:** `docker compose up -d` runs `caddy`, `app`, `postgres` with restart policies.
-- **Deploys:** `git pull && docker compose build app && docker compose up -d app` (a script, `scripts/deploy.sh`). Migrations run on app start.
-- **Backups:** nightly `pg_dump` to a second location (another disk or off-site). Media is rebuildable from Drive (§8.8); originals are in photographers' Drives.
-- **Monitoring:** `/healthz` endpoint; an external uptime check pings it.
-- **Logs:** app logs to stdout, captured by Docker (`docker compose logs`), size-limited.
+Decided: the `palla` binary runs under **systemd** on the home Debian server, Postgres comes from Debian packages, and traffic arrives through **Cloudflare Tunnel** (the domain's DNS is already on Cloudflare). No Docker in production.
+
+### Server layout
+
+| What | Where |
+|---|---|
+| Binary | `/usr/local/bin/palla` (previous version kept as `palla.prev`) |
+| Config + secrets | `/etc/palla/palla.env` (`root:palla`, `0640`) |
+| Web-sized copies | `/var/lib/palla/media` (systemd `StateDirectory=palla`) |
+| Service user | `palla` (system user, no login shell) |
+| Database | Postgres 17, database + role `palla`, localhost only |
+| Tunnel | `cloudflared` service; public hostname `gallery.<domain>` → `http://127.0.0.1:8080` |
+
+**`palla.service` essentials:** `User=palla`, `EnvironmentFile=/etc/palla/palla.env`, `ExecStart=/usr/local/bin/palla serve`, `Restart=on-failure`, `StateDirectory=palla`, plus hardening (`NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`).
+
+**One-time setup** (`scripts/server-setup.sh`, run once with sudo): install `postgresql` and `cloudflared`, create the `palla` user, database and role, create `/etc/palla`, install the unit files, enable `ufw` (deny all inbound, allow SSH from the LAN only) and `unattended-upgrades`.
+
+**Deploys** (`scripts/deploy.sh`, run from the Mac): build the web app → `CGO_ENABLED=0 GOOS=linux GOARCH=<server arch> go build` → `scp` the binary to the server → move the current one to `palla.prev`, swap the new one in → `systemctl restart palla`. Migrations run on start. Rollback = swap `palla.prev` back and restart. All dependencies are pure Go, so cross-compiling from the Mac needs no C toolchain.
+
+### Networking
+- `palla` listens on `127.0.0.1:8080` only. No router port forwarding.
+- Client IP (for rate limiting) comes from the `CF-Connecting-IP` header, trusted because only `cloudflared` can reach the port.
+- Cloudflare caveats: their terms discourage proxying mainly large files/images, which is fine at v1 scale. The free plan caps request bodies at 100 MB; that doesn't affect us because originals go straight to Drive and copies are small.
+- Home connection is 1 Gb fiber. Client load isn't planned for in v1.
+- Before public sign-ups, revisit ingress: move to a small VPS relay (Caddy + WireGuard to home) if download volume grows.
+
+### Backups, monitoring, logs
+- **Backups:** a systemd timer runs `pg_dump` nightly to a second location (another disk or off-site). Media is rebuildable from Drive (§8.8); originals are in photographers' Drives.
+- **Monitoring:** `/healthz`; an external uptime check pings the public URL, which also catches tunnel or home-internet outages.
+- **Logs:** `slog` JSON to stdout → journald (`journalctl -u palla`).
+
+### Local development (Mac, no Docker)
+- **Tools:** `brew install go node postgresql@17`, `brew services start postgresql@17`, then `createdb palla_dev` and `createdb palla_test`.
+- **Google:** a separate OAuth client ("Palla dev") in the same Cloud project, redirect URI `http://localhost:5173/auth/google/callback` (Google allows plain http for localhost). The consent screen stays in Testing mode with the owner's account as a test user. Dev uses its own Drive root folder (`DRIVE_ROOT_NAME="Palla (dev)"`) so test galleries don't mix with real ones.
+- **Run:** terminal 1: `go run ./cmd/palla serve` with `.env.local` (`PUBLIC_URL=http://localhost:5173`, `MEDIA_DIR=./.data/media`). Terminal 2: `cd web && npm run dev`; Vite proxies `/api`, `/img`, `/dl` and `/auth` to `:8080`, so the browser sees one origin and cookies just work. Optional: `air` to reload Go on save.
+- **Cookies:** the `Secure` flag is set only when `PUBLIC_URL` is https, so local http works in every browser.
+- **Production-like run:** `make build && ./bin/palla serve` serves the embedded web app on `:8080`.
+- **Testing on a phone / real domain (optional):** a second named tunnel maps `dev-gallery.<domain>` → `localhost:8080` on the Mac; add that redirect URI to the dev OAuth client.
+- **Tests:** `go test ./...` against `palla_test` (each test in a rolled-back transaction); Drive calls sit behind an interface with an in-memory fake. Frontend: `npm test` (Vitest).
 
 ## 11. Repository layout
 
@@ -259,23 +314,36 @@ Client enters an email once per gallery → `gallery_visitors` row + cookie. Tog
 palla/
   README.md
   docs/architecture.md
-  package.json
-  docker-compose.yml       caddy, app, postgres
-  Caddyfile
-  Dockerfile               app image (builds web + server)
-  .env.example
-  migrations/              Drizzle SQL migrations
-  scripts/                 deploy.sh, backup.sh, media-rebuild
-  src/
-    server/                Hono app: auth, api, img, dl, scheduled jobs
-      google/              OAuth, token refresh, Drive client
-      db/                  Drizzle schema and queries
-    web/                   React SPA
-      dashboard/           photographer screens
-      gallery/             client screens
-      upload/              resize + resumable upload logic
-    shared/                types and validation shared by both
+  go.mod
+  Makefile                 dev, build, test, deploy shortcuts
+  cmd/palla/               main: `palla serve`, `palla media rebuild`
+  internal/
+    httpapi/               routes, handlers, middleware (auth, origin check, rate limit)
+    auth/                  sessions, gallery-access cookies
+    google/                OAuth, token refresh + encryption, Drive client, resumable sessions
+    gallery/               galleries, photos, favorites (business logic)
+    media/                 disk layout, serving copies, rebuild
+    download/              single-file and streaming-zip downloads
+    jobs/                  scheduled cleanup
+    config/                env loading
+    db/                    sqlc-generated queries
+  db/
+    migrations/            goose SQL migrations (embedded)
+    queries/               SQL for sqlc
+  sqlc.yaml
+  web/                     React + Vite app (dashboard, client gallery, uploader)
+    dist/                  build output, embedded into the binary
+  deploy/
+    palla.service
+    palla-backup.service
+    palla-backup.timer
+    cloudflared.yml.example
+    palla.env.example
+  scripts/                 server-setup.sh, deploy.sh, backup.sh
+  .env.local.example       local dev config
 ```
+
+The API contract between `web/` and the Go server is plain JSON; request/response types are written once in Go and mirrored in `web/src/api/types.ts` (generation via an OpenAPI spec can come later if it drifts).
 
 ## 12. Later (not v1)
 
