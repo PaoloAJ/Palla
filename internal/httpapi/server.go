@@ -5,10 +5,16 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+
+	"palla/internal/auth"
+	"palla/internal/db"
 )
 
 // Deps holds everything the HTTP layer needs.
-type Deps struct{}
+type Deps struct {
+	Q        *db.Queries
+	Sessions *auth.Sessions
+}
 
 // New returns the root handler.
 func New(d Deps) http.Handler {
@@ -16,7 +22,34 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	mux.Handle("GET /api/me", d.Sessions.Require(http.HandlerFunc(d.me)))
+	mux.HandleFunc("POST /auth/logout", d.logout)
 	return mux
+}
+
+type meResponse struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+}
+
+func (d Deps) me(w http.ResponseWriter, r *http.Request) {
+	u, err := d.Q.GetUser(r.Context(), auth.UserID(r.Context()))
+	if err != nil {
+		slog.Error("get user", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	writeJSON(w, http.StatusOK, meResponse{ID: u.ID.String(), Email: u.Email, Name: u.Name})
+}
+
+func (d Deps) logout(w http.ResponseWriter, r *http.Request) {
+	if err := d.Sessions.End(r.Context(), w, r); err != nil {
+		slog.Error("end session", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

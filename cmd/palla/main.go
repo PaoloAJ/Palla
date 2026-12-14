@@ -14,7 +14,9 @@ import (
 
 	"github.com/joho/godotenv"
 
+	"palla/internal/auth"
 	"palla/internal/config"
+	"palla/internal/db"
 	"palla/internal/httpapi"
 )
 
@@ -55,9 +57,20 @@ func serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		return err
+	}
+	q := db.New(pool)
+	sessions := &auth.Sessions{Q: q, Secure: cfg.SecureCookies(), TTL: 30 * 24 * time.Hour}
+
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           httpapi.New(httpapi.Deps{}),
+		Handler:           httpapi.New(httpapi.Deps{Q: q, Sessions: sessions}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)

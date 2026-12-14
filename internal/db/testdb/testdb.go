@@ -48,5 +48,9 @@ func New(t *testing.T) (*db.Queries, pgx.Tx) {
 		t.Fatalf("begin: %v", err)
 	}
 	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	// Fail fast instead of hanging if two transactions in one test contend for a row.
+	if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '5s'"); err != nil {
+		t.Fatalf("lock_timeout: %v", err)
+	}
 	return db.New(tx), tx
 }
