@@ -40,6 +40,10 @@ describe('Home', () => {
     ['no_refresh_token', "Google didn't grant offline access. Please try again."],
     ['sign_in_failed', 'Sign-in failed. Please try again.'],
     ['google_error', 'Google returned an error. Please try again.'],
+    [
+      'drive_access_required',
+      'Palla needs access to Google Drive to store your photos. Please sign in again and allow Drive access.',
+    ],
   ])('explains auth_error=%s', async (code, message) => {
     mockMe(401, { error: 'unauthenticated' })
     renderAt(`/?auth_error=${code}`)

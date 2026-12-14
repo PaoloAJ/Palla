@@ -27,22 +27,23 @@ type signInFixture struct {
 	usable         atomic.Bool
 	mu             sync.Mutex
 	refreshToken   string // what the fake token endpoint returns ("" = omitted)
+	grantedScope   string // the "scope" field of the token response
 	createdName    string
 	createdParents []string
 }
 
 func newSignInFixture(t *testing.T) *signInFixture {
 	t.Helper()
-	f := &signInFixture{refreshToken: "refresh-xyz"}
+	f := &signInFixture{refreshToken: "refresh-xyz", grantedScope: fullScope}
 	f.usable.Store(true)
 
 	google := http.NewServeMux()
 	google.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		f.tokenHits.Add(1)
 		f.mu.Lock()
-		rt := f.refreshToken
+		rt, scope := f.refreshToken, f.grantedScope
 		f.mu.Unlock()
-		body := map[string]any{"access_token": "acc", "expires_in": 3600, "token_type": "Bearer"}
+		body := map[string]any{"access_token": "acc", "expires_in": 3600, "token_type": "Bearer", "scope": scope}
 		if rt != "" {
 			body["refresh_token"] = rt
 		}
@@ -91,6 +92,14 @@ func newSignInFixture(t *testing.T) *signInFixture {
 		RootName:    "Palla (dev)",
 	}
 	return f
+}
+
+const fullScope = "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.file"
+
+func (f *signInFixture) setScope(scope string) {
+	f.mu.Lock()
+	f.grantedScope = scope
+	f.mu.Unlock()
 }
 
 func (f *signInFixture) setRefreshToken(rt string) {
@@ -273,5 +282,66 @@ func TestCallbackNoRefreshTokenExisting(t *testing.T) {
 	}
 	if pt, _ := secret.Decrypt(testKey, f.credential(t).RefreshToken); string(pt) != "refresh-xyz" {
 		t.Errorf("refresh token = %q, want the original kept", pt)
+	}
+}
+
+func TestCallbackNoRefreshTokenRevoked(t *testing.T) {
+	f := newSignInFixture(t)
+	f.signIn(t)
+	cred := f.credential(t)
+	if err := f.q.SetCredentialStatus(context.Background(), db.SetCredentialStatusParams{UserID: cred.UserID, Status: "revoked"}); err != nil {
+		t.Fatal(err)
+	}
+	f.setRefreshToken("")
+	rec := f.signIn(t)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?auth_error=no_refresh_token" {
+		t.Errorf("got %d → %q, want /?auth_error=no_refresh_token", rec.Code, rec.Header().Get("Location"))
+	}
+	if cookieNamed(rec, "palla_session") != nil {
+		t.Error("session started for a revoked credential")
+	}
+}
+
+func TestCallbackRevokedReactivatedByNewRefreshToken(t *testing.T) {
+	f := newSignInFixture(t)
+	f.signIn(t)
+	if err := f.q.SetCredentialStatus(context.Background(), db.SetCredentialStatusParams{UserID: f.credential(t).UserID, Status: "revoked"}); err != nil {
+		t.Fatal(err)
+	}
+	f.setRefreshToken("refresh-new")
+	if rec := f.signIn(t); rec.Header().Get("Location") != "/" {
+		t.Fatalf("Location = %q", rec.Header().Get("Location"))
+	}
+	if got := f.credential(t).Status; got != "active" {
+		t.Errorf("status = %q, want active", got)
+	}
+}
+
+func TestCallbackDriveScopeMissingNewUser(t *testing.T) {
+	f := newSignInFixture(t)
+	f.setScope("openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile")
+	rec := f.signIn(t)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?auth_error=drive_access_required" {
+		t.Errorf("got %d → %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if cookieNamed(rec, "palla_session") != nil {
+		t.Error("session started without Drive access")
+	}
+	if f.creates.Load() != 0 {
+		t.Error("tried to create a Drive folder without Drive access")
+	}
+}
+
+func TestCallbackDriveScopeMissingKeepsWorkingToken(t *testing.T) {
+	f := newSignInFixture(t)
+	f.signIn(t)
+	f.setScope("openid https://www.googleapis.com/auth/userinfo.email")
+	f.setRefreshToken("refresh-without-drive")
+	rec := f.signIn(t)
+	if rec.Header().Get("Location") != "/?auth_error=drive_access_required" {
+		t.Fatalf("Location = %q", rec.Header().Get("Location"))
+	}
+	if pt, _ := secret.Decrypt(testKey, f.credential(t).RefreshToken); string(pt) != "refresh-xyz" {
+		t.Errorf("refresh token = %q, want the working one kept", pt)
 	}
 }

@@ -90,6 +90,10 @@ func (s *SignIn) Callback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/?auth_error=no_refresh_token", http.StatusFound)
 		return
 	}
+	if errors.Is(err, errNoDriveAccess) {
+		http.Redirect(w, r, "/?auth_error=drive_access_required", http.StatusFound)
+		return
+	}
 	if err == nil {
 		err = s.Sessions.Start(r.Context(), w, userID)
 	}
@@ -101,7 +105,22 @@ func (s *SignIn) Callback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
-var errNoRefreshToken = errors.New("google: no refresh token granted")
+var (
+	errNoRefreshToken = errors.New("google: no refresh token granted")
+	// errNoDriveAccess means the user unticked Drive access on the consent screen.
+	errNoDriveAccess = errors.New("google: drive access not granted")
+)
+
+// grantedDrive reports whether the token response includes the drive.file scope.
+func grantedDrive(tok *oauth2.Token) bool {
+	scope, _ := tok.Extra("scope").(string)
+	for _, s := range strings.Fields(scope) {
+		if s == scopeDriveFile {
+			return true
+		}
+	}
+	return false
+}
 
 // complete exchanges the code, records the user and credential, and makes sure
 // the Palla root folder exists in their Drive.
@@ -110,6 +129,11 @@ func (s *SignIn) complete(ctx context.Context, code string) (uuid.UUID, error) {
 	tok, err := s.OAuth.Exchange(ctx, code)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("exchange code: %w", err)
+	}
+	// Check before writing anything: a token without Drive access must never
+	// replace a returning user's working one.
+	if !grantedDrive(tok) {
+		return uuid.Nil, errNoDriveAccess
 	}
 	info, err := s.userInfo(ctx, tok.AccessToken)
 	if err != nil {
@@ -128,10 +152,13 @@ func (s *SignIn) complete(ctx context.Context, code string) (uuid.UUID, error) {
 		if err := s.Q.UpsertCredential(ctx, db.UpsertCredentialParams{UserID: user.ID, RefreshToken: enc}); err != nil {
 			return uuid.Nil, err
 		}
-	} else if _, err := s.Q.GetCredential(ctx, user.ID); errors.Is(err, pgx.ErrNoRows) {
+	} else if cred, err := s.Q.GetCredential(ctx, user.ID); errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, errNoRefreshToken
 	} else if err != nil {
 		return uuid.Nil, err
+	} else if cred.Status == "revoked" {
+		// The stored token no longer works and Google gave no new one.
+		return uuid.Nil, errNoRefreshToken
 	}
 
 	// Cache the access token we just received so the next Drive call needn't refresh.

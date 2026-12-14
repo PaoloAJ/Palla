@@ -8,11 +8,17 @@ const CHUNK = 8 * 1024 * 1024 // must be a multiple of 256 KiB
 type Log = (line: string) => void
 
 // Asks Drive how many bytes it has; returns the next offset to send, or the file id if done.
-async function queryOffset(url: string, total: number): Promise<number | string> {
+async function queryOffset(url: string, total: number, log: Log): Promise<number | string> {
   const res = await fetch(url, { method: 'PUT', headers: { 'Content-Range': `bytes */${total}` } })
   if (res.status === 200 || res.status === 201) return (await res.json()).id as string
   const range = res.headers.get('Range') // e.g. "bytes=0-8388607"
-  return range ? Number(range.split('-')[1]) + 1 : 0
+  if (!range) {
+    // Either Drive has nothing yet, or the header isn't readable cross-origin.
+    // The two can't be told apart here, so say so instead of guessing silently.
+    log(`status query: ${res.status}, no readable Range header; restarting from byte 0`)
+    return 0
+  }
+  return Number(range.split('-')[1]) + 1
 }
 
 async function upload(file: File, log: Log): Promise<string> {
@@ -46,13 +52,13 @@ async function upload(file: File, log: Log): Promise<string> {
       if (++retries > 20) throw err
       log(`network error (${String(err)}); retry ${retries} in 2s`)
       await new Promise((r) => setTimeout(r, 2000))
-      const next = await queryOffset(uploadUrl, file.size).catch(() => offset)
+      const next = await queryOffset(uploadUrl, file.size, log).catch(() => offset)
       if (typeof next === 'string') return next
       offset = next
       log(`resuming at byte ${offset}`)
     }
   }
-  const done = await queryOffset(uploadUrl, file.size)
+  const done = await queryOffset(uploadUrl, file.size, log)
   if (typeof done === 'string') return done
   throw new Error('upload finished but Drive did not return a file id')
 }
