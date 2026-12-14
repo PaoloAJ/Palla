@@ -3,6 +3,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"io/fs"
 	"log/slog"
 	"net/http"
 
@@ -16,6 +17,7 @@ type Deps struct {
 	Q        *db.Queries
 	Sessions *auth.Sessions
 	SignIn   *google.SignIn
+	Web      fs.FS
 }
 
 // New returns the root handler.
@@ -29,6 +31,9 @@ func New(d Deps) http.Handler {
 	if d.SignIn != nil {
 		mux.HandleFunc("GET /auth/google", d.SignIn.Start)
 		mux.HandleFunc("GET /auth/google/callback", d.SignIn.Callback)
+	}
+	if d.Web != nil {
+		mux.HandleFunc("GET /", spa(d.Web))
 	}
 	return mux
 }

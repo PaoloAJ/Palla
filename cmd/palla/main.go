@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"palla/internal/db"
 	"palla/internal/google"
 	"palla/internal/httpapi"
+	"palla/web"
 )
 
 const usage = `usage: palla <command>
@@ -80,9 +82,14 @@ func serve() error {
 		Secure:      cfg.SecureCookies(),
 	}
 
+	webFS, err := fs.Sub(web.Dist, "dist")
+	if err != nil {
+		return err
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           httpapi.New(httpapi.Deps{Q: q, Sessions: sessions, SignIn: signIn}),
+		Handler:           httpapi.New(httpapi.Deps{Q: q, Sessions: sessions, SignIn: signIn, Web: webFS}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)
