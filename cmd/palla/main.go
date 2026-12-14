@@ -17,6 +17,7 @@ import (
 	"palla/internal/auth"
 	"palla/internal/config"
 	"palla/internal/db"
+	"palla/internal/google"
 	"palla/internal/httpapi"
 )
 
@@ -67,10 +68,21 @@ func serve() error {
 	}
 	q := db.New(pool)
 	sessions := &auth.Sessions{Q: q, Secure: cfg.SecureCookies(), TTL: 30 * 24 * time.Hour}
+	drive := google.NewDrive()
+	signIn := &google.SignIn{
+		OAuth:       google.NewOAuthConfig(cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.PublicURL.String()),
+		UserInfoURL: google.DefaultUserInfoURL,
+		Q:           q,
+		Key:         cfg.TokenKey,
+		Drive:       drive,
+		Sessions:    sessions,
+		RootName:    cfg.DriveRootName,
+		Secure:      cfg.SecureCookies(),
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           httpapi.New(httpapi.Deps{Q: q, Sessions: sessions}),
+		Handler:           httpapi.New(httpapi.Deps{Q: q, Sessions: sessions, SignIn: signIn}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)

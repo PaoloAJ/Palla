@@ -8,12 +8,14 @@ import (
 
 	"palla/internal/auth"
 	"palla/internal/db"
+	"palla/internal/google"
 )
 
 // Deps holds everything the HTTP layer needs.
 type Deps struct {
 	Q        *db.Queries
 	Sessions *auth.Sessions
+	SignIn   *google.SignIn
 }
 
 // New returns the root handler.
@@ -24,6 +26,10 @@ func New(d Deps) http.Handler {
 	})
 	mux.Handle("GET /api/me", d.Sessions.Require(http.HandlerFunc(d.me)))
 	mux.HandleFunc("POST /auth/logout", d.logout)
+	if d.SignIn != nil {
+		mux.HandleFunc("GET /auth/google", d.SignIn.Start)
+		mux.HandleFunc("GET /auth/google/callback", d.SignIn.Callback)
+	}
 	return mux
 }
 

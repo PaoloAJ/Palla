@@ -1,0 +1,277 @@
+package google
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"palla/internal/auth"
+	"palla/internal/db"
+	"palla/internal/db/testdb"
+	"palla/internal/secret"
+)
+
+type signInFixture struct {
+	s              *SignIn
+	q              *db.Queries
+	tokenHits      atomic.Int32
+	creates        atomic.Int32
+	usable         atomic.Bool
+	mu             sync.Mutex
+	refreshToken   string // what the fake token endpoint returns ("" = omitted)
+	createdName    string
+	createdParents []string
+}
+
+func newSignInFixture(t *testing.T) *signInFixture {
+	t.Helper()
+	f := &signInFixture{refreshToken: "refresh-xyz"}
+	f.usable.Store(true)
+
+	google := http.NewServeMux()
+	google.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+		f.tokenHits.Add(1)
+		f.mu.Lock()
+		rt := f.refreshToken
+		f.mu.Unlock()
+		body := map[string]any{"access_token": "acc", "expires_in": 3600, "token_type": "Bearer"}
+		if rt != "" {
+			body["refresh_token"] = rt
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(body)
+	})
+	google.HandleFunc("GET /userinfo", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer acc" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"sub":"google-sub-1","email":"photo@example.com","name":"Photo Grapher"}`))
+	})
+	google.HandleFunc("POST /drive/v3/files", func(w http.ResponseWriter, r *http.Request) {
+		n := f.creates.Add(1)
+		var body struct {
+			Name    string
+			Parents []string
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.createdName, f.createdParents = body.Name, body.Parents
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"id":"folder-%d"}`, n)
+	})
+	google.HandleFunc("GET /drive/v3/files/{id}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"id":%q,"trashed":%v}`, r.PathValue("id"), !f.usable.Load())
+	})
+	srv := httptest.NewServer(google)
+	t.Cleanup(srv.Close)
+
+	q, _ := testdb.New(t)
+	f.q = q
+	oauthCfg := NewOAuthConfig("client-id", "client-secret", "http://localhost:5173")
+	oauthCfg.Endpoint.AuthURL = srv.URL + "/auth"
+	oauthCfg.Endpoint.TokenURL = srv.URL + "/token"
+	f.s = &SignIn{
+		OAuth:       oauthCfg,
+		UserInfoURL: srv.URL + "/userinfo",
+		Q:           q,
+		Key:         testKey,
+		Drive:       &Drive{HTTP: srv.Client(), APIBase: srv.URL + "/drive/v3/", UploadBase: srv.URL + "/upload/drive/v3/"},
+		Sessions:    &auth.Sessions{Q: q, TTL: time.Hour},
+		RootName:    "Palla (dev)",
+	}
+	return f
+}
+
+func (f *signInFixture) setRefreshToken(rt string) {
+	f.mu.Lock()
+	f.refreshToken = rt
+	f.mu.Unlock()
+}
+
+func cookieNamed(rec *httptest.ResponseRecorder, name string) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+// start runs /auth/google and returns the state cookie.
+func (f *signInFixture) start(t *testing.T) *http.Cookie {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	f.s.Start(rec, httptest.NewRequest("GET", "/auth/google", nil))
+	c := cookieNamed(rec, "palla_oauth_state")
+	if c == nil {
+		t.Fatal("no state cookie")
+	}
+	return c
+}
+
+func (f *signInFixture) callback(query string, state *http.Cookie) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("GET", "/auth/google/callback?"+query, nil)
+	if state != nil {
+		req.AddCookie(state)
+	}
+	rec := httptest.NewRecorder()
+	f.s.Callback(rec, req)
+	return rec
+}
+
+// signIn performs a full successful round trip and returns the callback response.
+func (f *signInFixture) signIn(t *testing.T) *httptest.ResponseRecorder {
+	t.Helper()
+	state := f.start(t)
+	return f.callback("code=abc&state="+url.QueryEscape(state.Value), state)
+}
+
+func (f *signInFixture) credential(t *testing.T) db.GoogleCredential {
+	t.Helper()
+	u, err := f.q.UpsertUser(context.Background(), db.UpsertUserParams{GoogleSub: "google-sub-1", Email: "photo@example.com", Name: "Photo Grapher"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := f.q.GetCredential(context.Background(), u.ID)
+	if err != nil {
+		t.Fatalf("GetCredential: %v", err)
+	}
+	return c
+}
+
+func TestStartRedirect(t *testing.T) {
+	f := newSignInFixture(t)
+	rec := httptest.NewRecorder()
+	f.s.Start(rec, httptest.NewRequest("GET", "/auth/google", nil))
+	if rec.Code != http.StatusFound {
+		t.Fatalf("status = %d, want 302", rec.Code)
+	}
+	loc, _ := url.Parse(rec.Header().Get("Location"))
+	q := loc.Query()
+	if got := q.Get("scope"); got != "openid email profile https://www.googleapis.com/auth/drive.file" {
+		t.Errorf("scope = %q", got)
+	}
+	if q.Get("access_type") != "offline" || q.Get("prompt") != "consent" {
+		t.Errorf("access_type = %q, prompt = %q", q.Get("access_type"), q.Get("prompt"))
+	}
+	if q.Get("redirect_uri") != "http://localhost:5173/auth/google/callback" {
+		t.Errorf("redirect_uri = %q", q.Get("redirect_uri"))
+	}
+	c := cookieNamed(rec, "palla_oauth_state")
+	if c == nil || c.Value == "" || c.Value != q.Get("state") {
+		t.Fatalf("state cookie %v does not match state param %q", c, q.Get("state"))
+	}
+	if !c.HttpOnly || c.MaxAge != 600 || c.SameSite != http.SameSiteLaxMode {
+		t.Errorf("state cookie attrs: %+v", c)
+	}
+}
+
+func TestCallbackHappyPath(t *testing.T) {
+	f := newSignInFixture(t)
+	rec := f.signIn(t)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/" {
+		t.Fatalf("got %d → %q, body %s", rec.Code, rec.Header().Get("Location"), rec.Body)
+	}
+	if cookieNamed(rec, "palla_session") == nil {
+		t.Error("no session cookie")
+	}
+	cred := f.credential(t)
+	if strings.Contains(string(cred.RefreshToken), "refresh-xyz") {
+		t.Error("refresh token stored in plaintext")
+	}
+	if pt, err := secret.Decrypt(testKey, cred.RefreshToken); err != nil || string(pt) != "refresh-xyz" {
+		t.Errorf("stored refresh token = %q, %v", pt, err)
+	}
+	if f.creates.Load() != 1 || f.createdName != "Palla (dev)" || len(f.createdParents) != 0 {
+		t.Errorf("CreateFolder calls=%d name=%q parents=%v", f.creates.Load(), f.createdName, f.createdParents)
+	}
+	if cred.RootFolderID == nil || *cred.RootFolderID != "folder-1" {
+		t.Errorf("RootFolderID = %v, want folder-1", cred.RootFolderID)
+	}
+}
+
+func TestCallbackSecondSignIn(t *testing.T) {
+	f := newSignInFixture(t)
+	f.signIn(t)
+	rec := f.signIn(t)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/" {
+		t.Fatalf("second sign-in: %d → %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if f.creates.Load() != 1 {
+		t.Errorf("CreateFolder called %d times, want 1", f.creates.Load())
+	}
+}
+
+func TestCallbackRootFolderTrashed(t *testing.T) {
+	f := newSignInFixture(t)
+	f.signIn(t)
+	f.usable.Store(false)
+	f.signIn(t)
+	if f.creates.Load() != 2 {
+		t.Errorf("CreateFolder called %d times, want 2", f.creates.Load())
+	}
+	if id := f.credential(t).RootFolderID; id == nil || *id != "folder-2" {
+		t.Errorf("RootFolderID = %v, want folder-2", id)
+	}
+}
+
+func TestCallbackStateMismatch(t *testing.T) {
+	f := newSignInFixture(t)
+	state := f.start(t)
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"wrong state":    f.callback("code=abc&state=forged", state),
+		"missing cookie": f.callback("code=abc&state="+url.QueryEscape(state.Value), nil),
+	} {
+		if rec.Code != http.StatusBadRequest || rec.Body.String() != "{\"error\":\"invalid_state\"}\n" {
+			t.Errorf("%s: got %d %q", name, rec.Code, rec.Body.String())
+		}
+	}
+	if f.tokenHits.Load() != 0 {
+		t.Error("code was exchanged despite a bad state")
+	}
+}
+
+func TestCallbackAccessDenied(t *testing.T) {
+	f := newSignInFixture(t)
+	state := f.start(t)
+	rec := f.callback("error=access_denied&state="+url.QueryEscape(state.Value), state)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?auth_error=access_denied" {
+		t.Errorf("got %d → %q", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+func TestCallbackNoRefreshTokenNew(t *testing.T) {
+	f := newSignInFixture(t)
+	f.setRefreshToken("")
+	rec := f.signIn(t)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?auth_error=no_refresh_token" {
+		t.Errorf("got %d → %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if cookieNamed(rec, "palla_session") != nil {
+		t.Error("session started without a refresh token")
+	}
+}
+
+func TestCallbackNoRefreshTokenExisting(t *testing.T) {
+	f := newSignInFixture(t)
+	f.signIn(t)
+	f.setRefreshToken("")
+	rec := f.signIn(t)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/" {
+		t.Fatalf("got %d → %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if pt, _ := secret.Decrypt(testKey, f.credential(t).RefreshToken); string(pt) != "refresh-xyz" {
+		t.Errorf("refresh token = %q, want the original kept", pt)
+	}
+}
