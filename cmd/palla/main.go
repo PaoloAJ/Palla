@@ -88,8 +88,12 @@ func serve() error {
 	}
 
 	srv := &http.Server{
-		Addr:              cfg.ListenAddr,
-		Handler:           httpapi.New(httpapi.Deps{Q: q, Sessions: sessions, SignIn: signIn, Web: webFS}),
+		Addr: cfg.ListenAddr,
+		Handler: httpapi.New(httpapi.Deps{Q: q, Sessions: sessions, SignIn: signIn, Web: webFS,
+			Tokens:    &google.Tokens{Q: q, Key: cfg.TokenKey, OAuth: signIn.OAuth},
+			Drive:     drive,
+			DevRoutes: cfg.DevRoutes,
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)

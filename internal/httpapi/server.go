@@ -14,10 +14,13 @@ import (
 
 // Deps holds everything the HTTP layer needs.
 type Deps struct {
-	Q        *db.Queries
-	Sessions *auth.Sessions
-	SignIn   *google.SignIn
-	Web      fs.FS
+	Q         *db.Queries
+	Sessions  *auth.Sessions
+	SignIn    *google.SignIn
+	Tokens    *google.Tokens
+	Drive     *google.Drive
+	Web       fs.FS
+	DevRoutes bool
 }
 
 // New returns the root handler.
@@ -31,6 +34,9 @@ func New(d Deps) http.Handler {
 	if d.SignIn != nil {
 		mux.HandleFunc("GET /auth/google", d.SignIn.Start)
 		mux.HandleFunc("GET /auth/google/callback", d.SignIn.Callback)
+	}
+	if d.DevRoutes {
+		mux.Handle("POST /api/dev/upload-session", d.Sessions.Require(http.HandlerFunc(d.devUploadSession)))
 	}
 	if d.Web != nil {
 		mux.HandleFunc("GET /", spa(d.Web))
