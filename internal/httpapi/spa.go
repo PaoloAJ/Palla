@@ -35,6 +35,7 @@ func spa(web fs.FS) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(index)
 	}
 }

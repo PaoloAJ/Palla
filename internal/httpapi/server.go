@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"github.com/gin-gonic/gin"
 
 	"palla/internal/auth"
 	"palla/internal/db"
@@ -26,8 +27,11 @@ type Deps struct {
 // New returns the root handler.
 func New(d Deps) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	gin.SetMode(gin.ReleaseMode)
+	engine := gin.New()
+	engine.Use(gin.Recovery())
+	engine.GET("/healthz", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 	mux.Handle("GET /api/me", d.Sessions.Require(http.HandlerFunc(d.me)))
 	mux.HandleFunc("POST /auth/logout", d.logout)
@@ -41,7 +45,8 @@ func New(d Deps) http.Handler {
 	if d.Web != nil {
 		mux.HandleFunc("GET /", spa(d.Web))
 	}
-	return mux
+	engine.NoRoute(gin.WrapH(mux))
+	return engine
 }
 
 type meResponse struct {
