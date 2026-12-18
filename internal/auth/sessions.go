@@ -26,14 +26,6 @@ type Sessions struct {
 	TTL    time.Duration
 }
 
-type ctxKey struct{}
-
-// UserID returns the signed-in user set by Require.
-func UserID(ctx context.Context) uuid.UUID {
-	id, _ := ctx.Value(ctxKey{}).(uuid.UUID)
-	return id
-}
-
 func hashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
@@ -58,21 +50,18 @@ func (s *Sessions) Start(ctx context.Context, w http.ResponseWriter, userID uuid
 	return nil
 }
 
-// Require rejects requests without a valid session with 401.
-func (s *Sessions) Require(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(cookieName)
-		if err != nil || c.Value == "" {
-			unauthenticated(w)
-			return
-		}
-		uid, err := s.Q.GetSessionUser(r.Context(), hashToken(c.Value))
-		if err != nil {
-			unauthenticated(w)
-			return
-		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, uid)))
-	})
+// Lookup returns the signed-in user for r. It knows nothing about the web
+// framework, so any router's middleware can use it.
+func (s *Sessions) Lookup(r *http.Request) (uuid.UUID, bool) {
+	c, err := r.Cookie(cookieName)
+	if err != nil || c.Value == "" {
+		return uuid.Nil, false
+	}
+	uid, err := s.Q.GetSessionUser(r.Context(), hashToken(c.Value))
+	if err != nil {
+		return uuid.Nil, false
+	}
+	return uid, true
 }
 
 // End deletes the current session (if any) and clears the cookie.
@@ -95,10 +84,4 @@ func (s *Sessions) cookie(value string, maxAge int) *http.Cookie {
 		Secure:   s.Secure,
 		SameSite: http.SameSiteLaxMode,
 	}
-}
-
-func unauthenticated(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusUnauthorized)
-	_, _ = w.Write([]byte("{\"error\":\"unauthenticated\"}\n"))
 }

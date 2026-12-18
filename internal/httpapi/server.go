@@ -2,10 +2,10 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"io/fs"
 	"log/slog"
 	"net/http"
+
 	"github.com/gin-gonic/gin"
 
 	"palla/internal/auth"
@@ -26,26 +26,35 @@ type Deps struct {
 
 // New returns the root handler.
 func New(d Deps) http.Handler {
-	mux := http.NewServeMux()
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
 	engine.Use(gin.Recovery())
+	engine.HandleMethodNotAllowed = true
+
 	engine.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
-	mux.Handle("GET /api/me", d.Sessions.Require(http.HandlerFunc(d.me)))
-	mux.HandleFunc("POST /auth/logout", d.logout)
+
+	// Photographer sign-in. The handlers are plain net/http functions, so the
+	// google package doesn't depend on Gin.
+	authGroup := engine.Group("/auth")
+	authGroup.POST("/logout", d.logout)
 	if d.SignIn != nil {
-		mux.HandleFunc("GET /auth/google", d.SignIn.Start)
-		mux.HandleFunc("GET /auth/google/callback", d.SignIn.Callback)
+		authGroup.GET("/google", gin.WrapF(d.SignIn.Start))
+		authGroup.GET("/google/callback", gin.WrapF(d.SignIn.Callback))
 	}
+
+	// Everything under /api needs a signed-in photographer.
+	api := engine.Group("/api", requireUser(d.Sessions))
+	api.GET("/me", d.me)
 	if d.DevRoutes {
-		mux.Handle("POST /api/dev/upload-session", d.Sessions.Require(http.HandlerFunc(d.devUploadSession)))
+		api.POST("/dev/upload-session", d.devUploadSession)
 	}
-	if d.Web != nil {
-		mux.HandleFunc("GET /", spa(d.Web))
-	}
-	engine.NoRoute(gin.WrapH(mux))
+
+	engine.NoMethod(func(c *gin.Context) {
+		abortJSON(c, http.StatusMethodNotAllowed, "method_not_allowed")
+	})
+	engine.NoRoute(spa(d.Web))
 	return engine
 }
 
@@ -55,33 +64,21 @@ type meResponse struct {
 	Name  string `json:"name"`
 }
 
-func (d Deps) me(w http.ResponseWriter, r *http.Request) {
-	u, err := d.Q.GetUser(r.Context(), auth.UserID(r.Context()))
+func (d Deps) me(c *gin.Context) {
+	u, err := d.Q.GetUser(c.Request.Context(), currentUser(c))
 	if err != nil {
 		slog.Error("get user", "err", err)
-		writeError(w, http.StatusInternalServerError, "internal")
+		abortJSON(c, http.StatusInternalServerError, "internal")
 		return
 	}
-	writeJSON(w, http.StatusOK, meResponse{ID: u.ID.String(), Email: u.Email, Name: u.Name})
+	c.JSON(http.StatusOK, meResponse{ID: u.ID.String(), Email: u.Email, Name: u.Name})
 }
 
-func (d Deps) logout(w http.ResponseWriter, r *http.Request) {
-	if err := d.Sessions.End(r.Context(), w, r); err != nil {
+func (d Deps) logout(c *gin.Context) {
+	if err := d.Sessions.End(c.Request.Context(), c.Writer, c.Request); err != nil {
 		slog.Error("end session", "err", err)
-		writeError(w, http.StatusInternalServerError, "internal")
+		abortJSON(c, http.StatusInternalServerError, "internal")
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		slog.Error("write json", "err", err)
-	}
-}
-
-func writeError(w http.ResponseWriter, status int, code string) {
-	writeJSON(w, status, map[string]string{"error": code})
+	c.Status(http.StatusNoContent)
 }

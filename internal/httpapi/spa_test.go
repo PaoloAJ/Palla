@@ -34,7 +34,7 @@ func TestSPA(t *testing.T) {
 	}
 	for _, path := range []string{"/api/nope", "/auth/nope", "/img/nope", "/dl/nope"} {
 		r := get(path)
-		if r.Code != http.StatusNotFound || r.Body.String() != "{\"error\":\"not_found\"}\n" {
+		if r.Code != http.StatusNotFound || strings.TrimSpace(r.Body.String()) != `{"error":"not_found"}` {
 			t.Errorf("GET %s: %d %q, want 404 not_found", path, r.Code, r.Body.String())
 		}
 	}
@@ -44,7 +44,27 @@ func TestSPANotBuilt(t *testing.T) {
 	h := New(Deps{Web: fstest.MapFS{".gitkeep": {}}})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
-	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != "{\"error\":\"web_not_built\"}\n" {
+	if rec.Code != http.StatusServiceUnavailable || strings.TrimSpace(rec.Body.String()) != `{"error":"web_not_built"}` {
 		t.Errorf("got %d %q, want 503 web_not_built", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUnknownRoutesAndMethodsAreJSON(t *testing.T) {
+	h := New(Deps{Web: fstest.MapFS{"index.html": {Data: []byte("<title>Palla</title>")}}})
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		code         string
+	}{
+		{"POST", "/api/nope", http.StatusNotFound, "not_found"},
+		{"POST", "/", http.StatusNotFound, "not_found"},
+		{"DELETE", "/g/abc", http.StatusNotFound, "not_found"},
+		{"POST", "/healthz", http.StatusMethodNotAllowed, "method_not_allowed"},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != tc.status || strings.TrimSpace(rec.Body.String()) != `{"error":"`+tc.code+`"}` {
+			t.Errorf("%s %s: got %d %q, want %d %s", tc.method, tc.path, rec.Code, rec.Body.String(), tc.status, tc.code)
+		}
 	}
 }

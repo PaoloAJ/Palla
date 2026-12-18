@@ -1,12 +1,12 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 
-	"palla/internal/auth"
+	"github.com/gin-gonic/gin"
+
 	"palla/internal/google"
 )
 
@@ -14,36 +14,36 @@ import (
 // locally (the browser→Drive upload spike) and are never enabled in production.
 
 type uploadSessionRequest struct {
-	Name     string `json:"name"`
-	MimeType string `json:"mimeType"`
-	Size     int64  `json:"size"`
+	Name     string `json:"name" binding:"required"`
+	MimeType string `json:"mimeType" binding:"required"`
+	Size     int64  `json:"size" binding:"required,gt=0"`
 }
 
 // devUploadSession opens a Drive resumable upload session in the user's Palla folder.
-func (d Deps) devUploadSession(w http.ResponseWriter, r *http.Request) {
+func (d Deps) devUploadSession(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 	var req uploadSessionRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil ||
-		req.Name == "" || req.MimeType == "" || req.Size <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid_request")
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortJSON(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	ctx := r.Context()
-	userID := auth.UserID(ctx)
+	ctx := c.Request.Context()
+	userID := currentUser(c)
 
 	token, err := d.Tokens.Access(ctx, userID)
 	if errors.Is(err, google.ErrReconnect) {
-		writeError(w, http.StatusConflict, "reconnect_required")
+		abortJSON(c, http.StatusConflict, "reconnect_required")
 		return
 	}
 	if err != nil {
 		slog.Error("access token", "err", err)
-		writeError(w, http.StatusBadGateway, "google_unavailable")
+		abortJSON(c, http.StatusBadGateway, "google_unavailable")
 		return
 	}
 	cred, err := d.Q.GetCredential(ctx, userID)
 	if err != nil || cred.RootFolderID == nil {
 		slog.Error("root folder", "err", err)
-		writeError(w, http.StatusConflict, "reconnect_required")
+		abortJSON(c, http.StatusConflict, "reconnect_required")
 		return
 	}
 
@@ -51,18 +51,18 @@ func (d Deps) devUploadSession(w http.ResponseWriter, r *http.Request) {
 		Name:     req.Name,
 		MimeType: req.MimeType,
 		ParentID: *cred.RootFolderID,
-		Origin:   r.Header.Get("Origin"),
+		Origin:   c.GetHeader("Origin"),
 		Size:     req.Size,
 	})
 	switch {
 	case errors.Is(err, google.ErrStorageFull):
-		writeError(w, http.StatusInsufficientStorage, "storage_full")
+		abortJSON(c, http.StatusInsufficientStorage, "storage_full")
 	case errors.Is(err, google.ErrUnauthorized):
-		writeError(w, http.StatusConflict, "reconnect_required")
+		abortJSON(c, http.StatusConflict, "reconnect_required")
 	case err != nil:
 		slog.Error("start resumable upload", "err", err)
-		writeError(w, http.StatusBadGateway, "google_unavailable")
+		abortJSON(c, http.StatusBadGateway, "google_unavailable")
 	default:
-		writeJSON(w, http.StatusOK, map[string]string{"uploadUrl": url})
+		c.JSON(http.StatusOK, gin.H{"uploadUrl": url})
 	}
 }

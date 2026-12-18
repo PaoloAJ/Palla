@@ -73,45 +73,33 @@ func TestStartSetsCookie(t *testing.T) {
 	}
 }
 
-func protected(s *auth.Sessions) (http.Handler, *uuid.UUID) {
-	var seen uuid.UUID
-	return s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen = auth.UserID(r.Context())
-		w.WriteHeader(http.StatusTeapot)
-	})), &seen
-}
-
-func TestRequireRejectsMissing(t *testing.T) {
-	s, _, _ := setup(t, false)
-	h, _ := protected(s)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/me", nil))
-	if rec.Code != http.StatusUnauthorized || rec.Body.String() != "{\"error\":\"unauthenticated\"}\n" {
-		t.Errorf("got %d %q", rec.Code, rec.Body.String())
-	}
-}
-
-func TestRequireRejectsUnknownToken(t *testing.T) {
-	s, _, _ := setup(t, false)
-	h, _ := protected(s)
+func lookupWith(s *auth.Sessions, c *http.Cookie) (uuid.UUID, bool) {
 	req := httptest.NewRequest("GET", "/api/me", nil)
-	req.AddCookie(&http.Cookie{Name: "palla_session", Value: "not-a-real-session"})
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("status = %d, want 401", rec.Code)
+	if c != nil {
+		req.AddCookie(c)
+	}
+	return s.Lookup(req)
+}
+
+func TestLookupMissingCookie(t *testing.T) {
+	s, _, _ := setup(t, false)
+	if _, ok := lookupWith(s, nil); ok {
+		t.Error("Lookup without a cookie returned ok")
 	}
 }
 
-func TestRequireAccepts(t *testing.T) {
+func TestLookupUnknownToken(t *testing.T) {
+	s, _, _ := setup(t, false)
+	if _, ok := lookupWith(s, &http.Cookie{Name: "palla_session", Value: "not-a-real-session"}); ok {
+		t.Error("Lookup with an unknown token returned ok")
+	}
+}
+
+func TestLookupValid(t *testing.T) {
 	s, _, uid := setup(t, false)
-	h, seen := protected(s)
-	req := httptest.NewRequest("GET", "/api/me", nil)
-	req.AddCookie(startCookie(t, s, uid))
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusTeapot || *seen != uid {
-		t.Errorf("status = %d, user = %v; want 418, %v", rec.Code, *seen, uid)
+	got, ok := lookupWith(s, startCookie(t, s, uid))
+	if !ok || got != uid {
+		t.Errorf("Lookup = %v, %v; want %v, true", got, ok, uid)
 	}
 }
 

@@ -31,7 +31,7 @@ Share a gallery link with a client. They browse a fast photo grid, pick favorite
 
 ## Stack
 
-**Backend:** Go (stdlib `net/http`, pgx + sqlc, goose) · **Frontend:** React + TypeScript + Vite, embedded in the Go binary · **Data:** PostgreSQL 17 · **Infra:** systemd on Debian, Cloudflare Tunnel · Google OAuth + Drive API
+**Backend:** Go (Gin, pgx + sqlc, goose) · **Frontend:** React + TypeScript + Vite, embedded in the Go binary · **Data:** PostgreSQL 17 · **Infra:** systemd on Debian, Cloudflare Tunnel · Google OAuth + Drive API
 
 ## Repository layout (planned)
 
