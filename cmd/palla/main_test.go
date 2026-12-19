@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"palla/internal/db/testdb"
+	"palla/web"
 )
 
 // The tests run the real main() in a child process: when PALLA_TEST_MAIN is
@@ -87,8 +89,12 @@ func TestServeUnreachableDatabase(t *testing.T) {
 	cmd := palla(t, t.TempDir(), append(validEnv(t),
 		"DATABASE_URL=postgres://127.0.0.1:1/nope?sslmode=disable&connect_timeout=2",
 		"LISTEN_ADDR="+freeAddr(t)), "serve")
-	if code := exitCode(cmd.Run()); code != 1 {
+	out, err := cmd.CombinedOutput()
+	if code := exitCode(err); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
+	}
+	if !strings.Contains(string(out), "database") {
+		t.Errorf("error does not mention the database: %s", out)
 	}
 }
 
@@ -120,6 +126,11 @@ func freeAddr(t *testing.T) string {
 // environment win over it (systemd's EnvironmentFile in production), serves
 // /healthz, and exits cleanly on SIGTERM.
 func TestServeLifecycle(t *testing.T) {
+	// serve refuses to start without the embedded web build (the client page
+	// needs its manifest), and a fresh checkout only has web/dist/.gitkeep.
+	if _, err := fs.Stat(web.Dist, "dist/.vite/manifest.json"); err != nil {
+		t.Skip("no embedded web build; run cd web && npm run build first")
+	}
 	dir := t.TempDir()
 	addr := freeAddr(t)
 	envFile := strings.Join(validEnv(t), "\n") + "\nLISTEN_ADDR=127.0.0.1:1\n"
