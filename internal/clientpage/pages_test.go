@@ -321,6 +321,34 @@ func TestRefusalPages(t *testing.T) {
 	mustContain(t, rec.Body.String(), "<h1>Gallery not found</h1>")
 }
 
+func TestMessagePage(t *testing.T) {
+	p := newPages(t, &fakeGalleries{}, built)
+	rec := httptest.NewRecorder()
+	p.Message(rec, httptest.NewRequest("GET", "/dl/photo/x", nil), http.StatusForbidden, "Ana & Ben", "Downloads are turned off for this gallery.")
+	checkCommon(t, rec, http.StatusForbidden, "no-store")
+	mustContain(t, rec.Body.String(), "<title>Ana &amp; Ben</title>", "<h1>Ana &amp; Ben</h1>", "<p>Downloads are turned off for this gallery.</p>")
+}
+
+func TestDownloadAllLink(t *testing.T) {
+	link := `<a class="download-all" href="/dl/gallery/abcdefghjkmn.zip">Download all</a>`
+	grid := `<ul class="grid" id="photos" data-downloads="true">`
+	owner := uuid.MustParse("00000000-0000-0000-0000-0000000000aa")
+
+	view := openView("Wedding", photo(1, 4, 3))
+	view.Gallery.OwnerID = owner
+	view.Gallery.Downloads = true
+	mustContain(t, serveAs(t, &fakeGalleries{view: view}, Viewer{}).Body.String(), link, grid)
+
+	view.Gallery.Downloads = false
+	body := serveAs(t, &fakeGalleries{view: view}, Viewer{}).Body.String()
+	mustNotContain(t, body, "Download", "data-downloads")
+	mustContain(t, body, `<ul class="grid" id="photos">`)
+	mustNotContain(t, serveAs(t, &fakeGalleries{view: view}, Viewer{UserID: uuid.New()}).Body.String(), "Download")
+
+	// The owner may always download, so the owner always gets the link.
+	mustContain(t, serveAs(t, &fakeGalleries{view: view}, Viewer{UserID: owner}).Body.String(), link, grid)
+}
+
 func TestExpiredGallery(t *testing.T) {
 	g := secretGallery("Wedding")
 	g.PasswordHash = nil

@@ -33,10 +33,11 @@ type Galleries interface {
 // Viewer is what the caller knows about who is asking. Gate says whether
 // they may enter a password-protected gallery (owner or access cookie).
 // VisitorID names the visitor they joined the gallery as, if any; nil means
-// none.
+// none. UserID is the signed-in photographer, uuid.Nil when signed out.
 type Viewer struct {
 	Gate      gallery.Gate
 	VisitorID func(galleryID uuid.UUID) (uuid.UUID, bool)
+	UserID    uuid.UUID
 }
 
 // Pages renders the client gallery pages.
@@ -53,7 +54,7 @@ type Pages struct {
 func New(g Galleries, assets Assets, publicURL string, now func() time.Time) (*Pages, error) {
 	p := &Pages{g: g, assets: assets, publicURL: strings.TrimRight(publicURL, "/"), now: now,
 		tmpl: map[string]*template.Template{}}
-	for _, name := range []string{"gallery", "locked", "expired", "notfound"} {
+	for _, name := range []string{"gallery", "locked", "expired", "notfound", "message"} {
 		t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -75,6 +76,9 @@ type page struct {
 	Tiles  []tile
 	Owner  string
 	Error  string
+	// Downloads offers the original files: the gallery allows downloads, or
+	// the viewer is its owner, who always may.
+	Downloads bool
 
 	// The visitor's picks; empty when no visitor has joined from this browser.
 	VisitorEmail  string
@@ -141,10 +145,17 @@ func (p *Pages) NotFound(w http.ResponseWriter, r *http.Request) {
 	p.render(w, r, "notfound", http.StatusNotFound, "no-store", page{Assets: p.assets, Title: "Gallery not found"})
 }
 
+// Message renders a page with a heading and one sentence, for refusals that
+// have no page of their own.
+func (p *Pages) Message(w http.ResponseWriter, r *http.Request, status int, title, sentence string) {
+	p.render(w, r, "message", status, "no-store", page{Assets: p.assets, Title: title, Error: sentence})
+}
+
 // galleryData builds the open gallery page, with the favorites of the visitor
 // v names. A visitor whose row is gone counts as none.
 func (p *Pages) galleryData(ctx context.Context, view gallery.PublicView, v Viewer) (page, error) {
-	data := page{Assets: p.assets, Title: view.Gallery.Title, Slug: view.Gallery.Slug}
+	data := page{Assets: p.assets, Title: view.Gallery.Title, Slug: view.Gallery.Slug,
+		Downloads: view.Gallery.Downloads || (v.UserID != uuid.Nil && v.UserID == view.Gallery.OwnerID)}
 	if v.VisitorID != nil {
 		if id, ok := v.VisitorID(view.Gallery.ID); ok {
 			visitor, err := p.g.Visitor(ctx, view.Gallery.ID, id)

@@ -5,9 +5,9 @@ const ids = ['aaa', 'bbb', 'ccc']
 let viewer: ReturnType<typeof createViewer> | undefined
 let back: ReturnType<typeof vi.spyOn>
 
-function makeGrid(): HTMLElement {
+function makeGrid(downloads?: string): HTMLElement {
   document.body.innerHTML =
-    '<ul class="grid" id="photos">' +
+    `<ul class="grid" id="photos"${downloads === undefined ? '' : ` data-downloads="${downloads}"`}>` +
     ids
       .map(
         (id, i) =>
@@ -18,7 +18,9 @@ function makeGrid(): HTMLElement {
   return document.getElementById('photos') as HTMLElement
 }
 
-const create = (root = document.createElement('html')) => (viewer = createViewer(makeGrid(), root))
+const create = (root = document.createElement('html'), downloads?: string) =>
+  (viewer = createViewer(makeGrid(downloads), root))
+const downloadLink = () => dialog().querySelector<HTMLAnchorElement>('a.viewer-download')
 const dialog = () => document.querySelector('.viewer') as HTMLElement
 const counter = () => dialog().textContent
 const photo = () => dialog().querySelector('img') as HTMLImageElement
@@ -290,4 +292,42 @@ test('steps only through favorites while the filter is on', () => {
   delete grid.dataset.filter
   key('ArrowLeft')
   expect(photo().alt).toBe('Photo 2 of 3')
+})
+
+test('the Download link follows the open photo when downloads are on', () => {
+  create(undefined, 'true')
+  clickTile(1)
+  const link = downloadLink()
+  expect(link?.textContent).toBe('Download')
+  expect(link?.getAttribute('href')).toBe('/dl/photo/bbb')
+  key('ArrowRight')
+  expect(link?.getAttribute('href')).toBe('/dl/photo/ccc')
+  button('Previous').click()
+  button('Previous').click()
+  expect(link?.getAttribute('href')).toBe('/dl/photo/aaa')
+})
+
+test('Tab reaches the Download link', () => {
+  create(undefined, 'true')
+  clickTile(1)
+  key('Tab')
+  key('Tab')
+  expect(document.activeElement).toBe(button('Next'))
+  key('Tab')
+  expect(document.activeElement).toBe(downloadLink())
+  key('Tab')
+  expect(document.activeElement).toBe(button('Close'))
+  key('Tab', true)
+  expect(document.activeElement).toBe(downloadLink())
+})
+
+test('no Download link unless the grid allows downloads', () => {
+  for (const value of [undefined, 'false', '']) {
+    create(undefined, value)
+    clickTile(0)
+    expect(downloadLink()).toBeNull()
+    expect(dialog().textContent).not.toContain('Download')
+    viewer?.close()
+    document.body.innerHTML = ''
+  }
 })

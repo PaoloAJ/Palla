@@ -34,9 +34,16 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   const prevButton = textButton('Previous', prev)
   const nextButton = textButton('Next', next)
   const closeButton = textButton('Close', close)
+  // The server marks the grid when the visitor may download originals.
+  let download: HTMLAnchorElement | null = null
+  if (grid.dataset.downloads === 'true') {
+    download = document.createElement('a')
+    download.className = 'viewer-download'
+    download.textContent = 'Download'
+  }
   const bar = document.createElement('div')
   bar.className = 'viewer-bar'
-  bar.append(count, prevButton, nextButton, closeButton)
+  bar.append(count, prevButton, nextButton, ...(download ? [download] : []), closeButton)
   el.append(img, bar)
   document.body.append(el)
 
@@ -56,6 +63,7 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     img.srcset = srcset(id(i))
     img.alt = links[i].querySelector('img')?.alt ?? ''
     count.textContent = `${i + 1} / ${links.length}`
+    download?.setAttribute('href', '/dl/photo/' + id(i))
     prevButton.disabled = neighbor(i, -1) === -1
     nextButton.disabled = neighbor(i, 1) === -1
     if (changed) {
@@ -130,10 +138,12 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     else if (e.key === 'Escape') close()
     else if (e.key === 'Tab') {
       e.preventDefault()
-      const buttons = [prevButton, nextButton, closeButton].filter((b) => !b.disabled)
-      const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
-      const to = at === -1 ? 0 : (at + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length
-      buttons[to].focus()
+      const stops = ([prevButton, nextButton, download, closeButton] as (HTMLElement | null)[]).filter(
+        (b): b is HTMLElement => b !== null && !(b instanceof HTMLButtonElement && b.disabled),
+      )
+      const at = stops.indexOf(document.activeElement as HTMLElement)
+      const to = at === -1 ? 0 : (at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length
+      stops[to].focus()
     }
   }
 

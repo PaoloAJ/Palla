@@ -32,7 +32,7 @@ type Deps struct {
 func New(d Deps) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
-	engine.Use(gin.Recovery())
+	engine.Use(recoverJSON())
 	engine.HandleMethodNotAllowed = true
 
 	healthz := func(c *gin.Context) {
@@ -81,6 +81,13 @@ func New(d Deps) http.Handler {
 		client.POST("/visitor", d.joinGallery)
 		client.PUT("/favorites/:photoId", d.setFavorite(true))
 		client.DELETE("/favorites/:photoId", d.setFavorite(false))
+	}
+
+	// Original files. Pages a browser navigates to, so refusals are HTML.
+	if d.Client != nil {
+		dl := engine.Group("/dl", optionalUser(d.Sessions))
+		dl.GET("/photo/:photoId", d.downloadPhoto)
+		dl.GET("/gallery/:file", d.downloadGallery)
 	}
 
 	engine.NoMethod(func(c *gin.Context) {
