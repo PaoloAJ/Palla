@@ -1,0 +1,164 @@
+// Full-screen viewer for the client gallery grid. Without JavaScript, or in
+// reel view, tile links open the large image directly.
+
+const srcset = (id: string) => `/img/${id}/m 1600w, /img/${id}/l 2560w`
+
+// Photo ids are written into the hash as they are, so they are compared raw;
+// decoding would throw on a malformed link.
+const hashId = (): string | null => (location.hash.startsWith('#p=') ? location.hash.slice(3) : null)
+
+function textButton(label: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.textContent = label
+  b.addEventListener('click', onClick)
+  return b
+}
+
+export function createViewer(grid: HTMLElement, root: HTMLElement = document.documentElement) {
+  const links = [...grid.querySelectorAll<HTMLAnchorElement>('a[data-photo]')]
+  const id = (i: number) => links[i].dataset.photo as string
+  let current = -1
+  let pushed = false
+  let start: { x: number; y: number } | null = null
+
+  const el = document.createElement('div')
+  el.className = 'viewer'
+  el.setAttribute('role', 'dialog')
+  el.setAttribute('aria-modal', 'true')
+  el.setAttribute('aria-label', 'Photo viewer')
+  el.hidden = true
+  const img = document.createElement('img')
+  img.sizes = '100vw'
+  const count = document.createElement('span')
+  const prevButton = textButton('Previous', prev)
+  const nextButton = textButton('Next', next)
+  const closeButton = textButton('Close', close)
+  const bar = document.createElement('div')
+  bar.className = 'viewer-bar'
+  bar.append(count, prevButton, nextButton, closeButton)
+  el.append(img, bar)
+  document.body.append(el)
+
+  function show(i: number) {
+    const changed = current !== -1 && !el.hidden
+    current = i
+    img.srcset = srcset(id(i))
+    img.alt = links[i].querySelector('img')?.alt ?? ''
+    count.textContent = `${i + 1} / ${links.length}`
+    prevButton.disabled = i === 0
+    nextButton.disabled = i === links.length - 1
+    if (changed) {
+      // Restart the photo-change fade.
+      img.classList.remove('viewer-change')
+      void img.offsetWidth
+      img.classList.add('viewer-change')
+    }
+    for (const n of [i - 1, i + 1]) {
+      if (n < 0 || n >= links.length) continue
+      const pre = new Image()
+      pre.sizes = '100vw'
+      pre.srcset = srcset(id(n))
+    }
+    if (document.activeElement instanceof HTMLButtonElement && document.activeElement.disabled) closeButton.focus()
+  }
+
+  function reveal(i: number) {
+    show(i)
+    if (!el.hidden) return
+    el.hidden = false
+    document.addEventListener('keydown', onKey)
+    closeButton.focus()
+  }
+
+  function open(i: number) {
+    if (i < 0 || i >= links.length) return
+    const wasOpen = !el.hidden
+    reveal(i)
+    if (wasOpen) history.replaceState({ viewer: true }, '', '#p=' + id(i))
+    else {
+      history.pushState({ viewer: true }, '', '#p=' + id(i))
+      pushed = true
+    }
+  }
+
+  function step(by: number) {
+    const i = current + by
+    if (el.hidden || i < 0 || i >= links.length) return
+    show(i)
+    history.replaceState({ viewer: true }, '', '#p=' + id(i))
+  }
+
+  function next() {
+    step(1)
+  }
+
+  function prev() {
+    step(-1)
+  }
+
+  // Hides the dialog; the caller decides what happens to history.
+  function hide() {
+    if (el.hidden) return false
+    el.hidden = true
+    document.removeEventListener('keydown', onKey)
+    links[current].focus()
+    return true
+  }
+
+  function close() {
+    if (!hide()) return
+    if (pushed && history.state?.viewer) history.back()
+    else history.replaceState(null, '', location.pathname + location.search)
+    pushed = false
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key === 'ArrowLeft') prev()
+    else if (e.key === 'ArrowRight') next()
+    else if (e.key === 'Escape') close()
+    else if (e.key === 'Tab') {
+      e.preventDefault()
+      const buttons = [prevButton, nextButton, closeButton].filter((b) => !b.disabled)
+      const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
+      const to = at === -1 ? 0 : (at + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length
+      buttons[to].focus()
+    }
+  }
+
+  grid.addEventListener('click', (e) => {
+    if (root.dataset.view === 'reel' || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    const link = (e.target as Element).closest<HTMLAnchorElement>('a[data-photo]')
+    const i = link ? links.indexOf(link) : -1
+    if (i === -1) return
+    e.preventDefault()
+    open(i)
+  })
+
+  el.addEventListener('pointerdown', (e) => {
+    start = { x: e.clientX, y: e.clientY }
+  })
+  el.addEventListener('pointerup', (e) => {
+    if (!start) return
+    const dx = e.clientX - start.x
+    const dy = e.clientY - start.y
+    start = null
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1)
+    else if (dy > 80) close()
+  })
+
+  window.addEventListener('popstate', () => {
+    if (hashId() !== null) return
+    hide()
+    pushed = false
+  })
+
+  const deep = hashId()
+  const at = deep === null ? -1 : links.findIndex((a) => a.dataset.photo === deep)
+  if (at !== -1) {
+    reveal(at)
+    history.replaceState({ viewer: true }, '', location.href)
+  }
+
+  return { open, close, next, prev }
+}
