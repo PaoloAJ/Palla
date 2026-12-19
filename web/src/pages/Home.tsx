@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Me } from '../api/types'
+import Dashboard from './Dashboard'
 
 const authErrors: Record<string, string> = {
   access_denied: 'Sign-in was cancelled.',
@@ -42,6 +43,7 @@ export default function Home() {
         <>
           <p>Signed in as {state.me.email}</p>
           <button onClick={signOut}>Sign out</button>
+          <Dashboard />
         </>
       )}
     </main>
