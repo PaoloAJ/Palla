@@ -1,0 +1,15 @@
+-- name: CreateGallery :one
+INSERT INTO galleries (owner_id, slug, title, drive_folder_id)
+VALUES ($1, $2, $3, $4)
+RETURNING *;
+
+-- name: ListGalleries :many
+SELECT g.*, (
+    SELECT count(*) FROM photos p WHERE p.gallery_id = g.id AND p.status = 'ready'
+)::bigint AS photo_count
+FROM galleries g
+WHERE g.owner_id = $1
+ORDER BY g.created_at DESC, g.id;
+
+-- name: GetGallery :one
+SELECT * FROM galleries WHERE id = $1 AND owner_id = $2;
