@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
@@ -13,13 +13,13 @@ vi.mock('../lib/uploader', async () => {
 
 const uploadPhoto = vi.mocked(uploader.uploadPhoto)
 
-const photo = (id: string, filename: string, w = 4000, h = 3000): Photo => ({
+const photo = (id: string, filename: string, w = 4000, h = 3000, position = 1): Photo => ({
   id,
   filename,
   width: w,
   height: h,
   takenAt: null,
-  position: 1,
+  position,
 })
 
 function stubGallery(photos: Photo[]) {
@@ -130,5 +130,135 @@ describe('GalleryPage', () => {
     expect(await screen.findByAltText('a.jpg')).toBeInTheDocument()
     expect(uploadPhoto).toHaveBeenCalledTimes(2)
     expect(screen.queryByText('Upload failed.')).not.toBeInTheDocument()
+  })
+
+  it('says a file is too large in the browser without uploading it', async () => {
+    stubGallery([])
+    await renderPage()
+    const big = file('big.jpg')
+    Object.defineProperty(big, 'size', { value: (200 << 20) + 1 })
+    choose(big)
+    expect(await screen.findByText('This file is too large.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    expect(uploadPhoto).not.toHaveBeenCalled()
+  })
+
+  it('keeps completed photos in position order, not completion order', async () => {
+    stubGallery([photo('p0', 'existing.jpg', 4000, 3000, 1)])
+    const done: Record<string, Photo> = { 'a.jpg': photo('pa', 'a.jpg', 4000, 3000, 2), 'b.jpg': photo('pb', 'b.jpg', 4000, 3000, 3) }
+    let releaseA!: () => void
+    uploadPhoto.mockImplementation(async (_g, f) => {
+      if (f.name === 'a.jpg') await new Promise<void>((r) => (releaseA = r))
+      return done[f.name]
+    })
+    await renderPage()
+    choose(file('a.jpg'), file('b.jpg'))
+    await screen.findByAltText('b.jpg')
+    releaseA()
+    await screen.findByAltText('a.jpg')
+    expect(screen.getAllByRole('img').map((i) => i.getAttribute('alt'))).toEqual(['existing.jpg', 'a.jpg', 'b.jpg'])
+  })
+
+  it('lets each file register only after the previous one registered or failed', async () => {
+    stubGallery([])
+    const order: string[] = []
+    uploadPhoto.mockImplementation(async (_g, f, _p, opts) => {
+      await opts?.registerAfter
+      order.push(f.name)
+      if (f.name === 'a.jpg') throw new Error('resize failed')
+      opts?.onRegistered?.()
+      return photo('p-' + f.name, f.name)
+    })
+    await renderPage()
+    choose(file('c.jpg'), file('b.jpg'), file('a.jpg'))
+    await screen.findByAltText('c.jpg')
+    expect(order).toEqual(['a.jpg', 'b.jpg', 'c.jpg'])
+  })
+
+  it('retries with the same upload state so finished steps are skipped', async () => {
+    stubGallery([])
+    uploadPhoto.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(photo('p1', 'a.jpg'))
+    await renderPage()
+    choose(file('a.jpg'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    await screen.findByAltText('a.jpg')
+    expect(uploadPhoto.mock.calls[0][3]?.state).toBeDefined()
+    expect(uploadPhoto.mock.calls[1][3]?.state).toBe(uploadPhoto.mock.calls[0][3]?.state)
+  })
+
+  it('prevents the browser from navigating when a file is dropped outside the drop zone, and stops on unmount', async () => {
+    stubGallery([])
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/galleries/g1']}>
+        <Routes>
+          <Route path="/galleries/:id" element={<GalleryPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await screen.findByRole('heading', { name: 'Smith wedding' })
+    for (const ev of [createEvent.dragOver(window), createEvent.drop(window)]) {
+      fireEvent(window, ev)
+      expect(ev.defaultPrevented).toBe(true)
+    }
+    unmount()
+    const after = createEvent.drop(window)
+    fireEvent(window, after)
+    expect(after.defaultPrevented).toBe(false)
+  })
+
+  it('warns before leaving the page only while an upload is running', async () => {
+    stubGallery([])
+    let finish!: () => void
+    uploadPhoto.mockImplementation(async (_g, f) => {
+      await new Promise<void>((r) => (finish = r))
+      return photo('p1', f.name)
+    })
+    await renderPage()
+    const unload = () => {
+      const ev = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(ev)
+      return ev.defaultPrevented
+    }
+    expect(unload()).toBe(false)
+    choose(file('a.jpg'))
+    await waitFor(() => expect(unload()).toBe(true))
+    finish()
+    await screen.findByAltText('a.jpg')
+    await waitFor(() => expect(unload()).toBe(false))
+  })
+
+  it('asks to sign in again when the session expired during an upload, with no Retry', async () => {
+    stubGallery([])
+    uploadPhoto.mockRejectedValue(new ApiError(401, 'unauthenticated'))
+    await renderPage()
+    choose(file('a.jpg'))
+    expect(await screen.findByText('Your session has expired.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign in again' })).toHaveAttribute('href', '/auth/google')
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+
+  it('asks to sign in again when the session expired while loading the gallery', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'unauthenticated' }), { status: 401 })))
+    render(
+      <MemoryRouter initialEntries={['/galleries/g1']}>
+        <Routes>
+          <Route path="/galleries/:id" element={<GalleryPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('Your session has expired.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign in again' })).toHaveAttribute('href', '/auth/google')
+  })
+
+  it('still says it could not load the gallery for other failures', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'not_found' }), { status: 404 })))
+    render(
+      <MemoryRouter initialEntries={['/galleries/g1']}>
+        <Routes>
+          <Route path="/galleries/:id" element={<GalleryPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText("Couldn't load this gallery.")).toBeInTheDocument()
   })
 })

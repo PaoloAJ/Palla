@@ -1,9 +1,3 @@
-import { ApiError } from '../api/client'
-
-export function errorCode(err: unknown): string {
-  return err instanceof ApiError ? err.code : 'unknown'
-}
-
 // Shows the sentence for a failure code; "Upload failed." is the catch-all.
 export default function ErrorMessage({ code, fallback = 'Upload failed.' }: { code: string; fallback?: string }) {
   switch (code) {
@@ -19,6 +13,12 @@ export default function ErrorMessage({ code, fallback = 'Upload failed.' }: { co
       return <span role="alert">Only JPEG and PNG photos are supported.</span>
     case 'too_large':
       return <span role="alert">This file is too large.</span>
+    case 'unauthenticated':
+      return (
+        <span role="alert">
+          Your session has expired. <a href="/auth/google">Sign in again</a>
+        </span>
+      )
     default:
       return <span role="alert">{fallback}</span>
   }

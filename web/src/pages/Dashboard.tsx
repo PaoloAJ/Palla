@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api } from '../api/client'
+import { api, errorCode } from '../api/client'
 import type { Gallery } from '../api/types'
-import ErrorMessage, { errorCode } from '../components/ErrorMessage'
+import ErrorMessage from '../components/ErrorMessage'
 
 export default function Dashboard() {
   const navigate = useNavigate()

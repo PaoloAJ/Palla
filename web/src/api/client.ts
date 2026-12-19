@@ -87,3 +87,13 @@ async function completePhoto(photoId: string, driveFileId: string): Promise<Phot
 }
 
 export const api = { me, logout, listGalleries, createGallery, getGallery, registerPhoto, putSize, completePhoto }
+
+export function errorCode(err: unknown): string {
+  return err instanceof ApiError ? err.code : 'unknown'
+}
+
+// Failures where retrying (or pressing Retry) cannot help; the user must act instead.
+const TERMINAL_CODES = ['storage_full', 'reconnect_required', 'unsupported_type', 'too_large', 'unauthenticated']
+export function isTerminal(code: string): boolean {
+  return TERMINAL_CODES.includes(code)
+}
