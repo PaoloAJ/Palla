@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -33,6 +34,8 @@ type Drive interface {
 	google.RootFolders
 	StartResumableUpload(ctx context.Context, accessToken string, req google.UploadRequest) (string, error)
 	GetFile(ctx context.Context, accessToken, id string) (google.FileInfo, error)
+	Download(ctx context.Context, accessToken, id string) (io.ReadCloser, int64, error)
+	Trash(ctx context.Context, accessToken, id string) error
 }
 
 // Tokens yields a fresh Drive access token for a user.

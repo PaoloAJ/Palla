@@ -3,8 +3,10 @@
 package gallerytest
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"sync"
 
 	"github.com/google/uuid"
@@ -28,6 +30,41 @@ type FakeDrive struct {
 	Sessions []google.UploadRequest
 	StartErr error
 	nextID   int
+
+	// Contents holds file bytes by ID for Download.
+	Contents map[string][]byte
+	// Downloads lists the IDs passed to Download, in call order.
+	Downloads []string
+	// DownloadErr makes Download fail for an ID.
+	DownloadErr map[string]error
+	// Trashed lists the IDs passed to a successful Trash, in call order.
+	Trashed []string
+	// TrashErr makes every Trash call fail.
+	TrashErr error
+}
+
+func (f *FakeDrive) Download(ctx context.Context, accessToken, id string) (io.ReadCloser, int64, error) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	f.Downloads = append(f.Downloads, id)
+	if err := f.DownloadErr[id]; err != nil {
+		return nil, 0, err
+	}
+	data, ok := f.Contents[id]
+	if !ok {
+		return nil, 0, fmt.Errorf("file %s: %w", id, google.ErrNotFound)
+	}
+	return io.NopCloser(bytes.NewReader(data)), int64(len(data)), nil
+}
+
+func (f *FakeDrive) Trash(ctx context.Context, accessToken, id string) error {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if f.TrashErr != nil {
+		return f.TrashErr
+	}
+	f.Trashed = append(f.Trashed, id)
+	return nil
 }
 
 func (f *FakeDrive) FolderUsable(ctx context.Context, accessToken, id string) (bool, error) {

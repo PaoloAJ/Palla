@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -221,5 +223,83 @@ func TestMapStatusNotFound(t *testing.T) {
 	err := mapStatus(http.StatusNotFound, []byte(`{"error":{"message":"nope"}}`))
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDownloadStreamsBody(t *testing.T) {
+	d := fakeDrive(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/drive/v3/files/f1" || r.URL.Query().Get("alt") != "media" {
+			t.Errorf("request = %s %s", r.Method, r.URL.String())
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer tok" {
+			t.Errorf("Authorization = %q", got)
+		}
+		_, _ = w.Write([]byte("photo-bytes"))
+	})
+	body, size, err := d.Download(context.Background(), "tok", "f1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	got, _ := io.ReadAll(body)
+	if string(got) != "photo-bytes" || size != int64(len("photo-bytes")) {
+		t.Fatalf("body = %q, size = %d", got, size)
+	}
+}
+
+func TestDownloadNotFound(t *testing.T) {
+	d := fakeDrive(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, `{"error":{"message":"gone"}}`, 404) })
+	if _, _, err := d.Download(context.Background(), "tok", "f1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDownloadUnauthorized(t *testing.T) {
+	d := fakeDrive(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, `{"error":{"message":"bad"}}`, 401) })
+	if _, _, err := d.Download(context.Background(), "tok", "f1"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("err = %v, want ErrUnauthorized", err)
+	}
+}
+
+func TestDownloadOtherStatusIncludesStatus(t *testing.T) {
+	d := fakeDrive(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, `{"error":{"message":"boom"}}`, 500) })
+	_, _, err := d.Download(context.Background(), "tok", "f1")
+	if err == nil || !strings.Contains(err.Error(), "500") {
+		t.Fatalf("err = %v, want one mentioning 500", err)
+	}
+}
+
+func TestTrashSetsTrashed(t *testing.T) {
+	d := fakeDrive(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "PATCH" || r.URL.Path != "/drive/v3/files/f1" {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer tok" {
+			t.Errorf("Authorization = %q", got)
+		}
+		var body struct{ Trashed bool }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if !body.Trashed {
+			t.Error("trashed = false")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"f1"}`))
+	})
+	if err := d.Trash(context.Background(), "tok", "f1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTrashNotFound(t *testing.T) {
+	d := fakeDrive(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, `{"error":{"message":"gone"}}`, 404) })
+	if err := d.Trash(context.Background(), "tok", "f1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestTrashUnauthorized(t *testing.T) {
+	d := fakeDrive(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, `{"error":{"message":"bad"}}`, 401) })
+	if err := d.Trash(context.Background(), "tok", "f1"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("err = %v, want ErrUnauthorized", err)
 	}
 }
