@@ -139,3 +139,45 @@ func TestResumableErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestNewDriveUsesGoogleEndpoints(t *testing.T) {
+	d := NewDrive()
+	if d.APIBase != "https://www.googleapis.com/drive/v3/" || d.UploadBase != "https://www.googleapis.com/upload/drive/v3/" {
+		t.Errorf("endpoints = %q, %q", d.APIBase, d.UploadBase)
+	}
+}
+
+func TestFolderCallErrors(t *testing.T) {
+	quota := `{"error":{"code":403,"errors":[{"domain":"usageLimits","reason":"storageQuotaExceeded","message":"quota"}],"message":"quota"}}`
+	unauth := `{"error":{"code":401,"errors":[{"reason":"authError","message":"Invalid Credentials"}],"message":"Invalid Credentials"}}`
+	reply := func(status int, body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		}
+	}
+	ctx := context.Background()
+
+	if _, err := fakeDrive(t, reply(403, quota)).CreateFolder(ctx, "tok", "G", "p1"); !errors.Is(err, ErrStorageFull) {
+		t.Errorf("CreateFolder quota: err = %v, want ErrStorageFull", err)
+	}
+	if _, err := fakeDrive(t, reply(401, unauth)).CreateFolder(ctx, "tok", "G", "p1"); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("CreateFolder 401: err = %v, want ErrUnauthorized", err)
+	}
+	if _, err := fakeDrive(t, reply(401, unauth)).FolderUsable(ctx, "tok", "f1"); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("FolderUsable 401: err = %v, want ErrUnauthorized", err)
+	}
+	// A Drive outage must not look like "folder gone", or sign-in would create a duplicate folder.
+	ok, err := fakeDrive(t, reply(500, `{"error":{"code":500,"message":"backend"}}`)).FolderUsable(ctx, "tok", "f1")
+	if err == nil || ok {
+		t.Errorf("FolderUsable 500 = %v, %v; want an error", ok, err)
+	}
+}
+
+func TestResumableUploadNeedsLocation(t *testing.T) {
+	d := fakeDrive(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	if _, err := d.StartResumableUpload(context.Background(), "tok", UploadRequest{Name: "a.jpg", MimeType: "image/jpeg", ParentID: "p1", Size: 1}); err == nil {
+		t.Error("a 200 without a Location header was accepted")
+	}
+}

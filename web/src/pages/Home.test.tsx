@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Home from './Home'
@@ -48,5 +48,31 @@ describe('Home', () => {
     mockMe(401, { error: 'unauthenticated' })
     renderAt(`/?auth_error=${code}`)
     expect(await screen.findByText(message)).toBeInTheDocument()
+  })
+
+  it('falls back to a generic message for an unknown auth_error', async () => {
+    mockMe(401, { error: 'unauthenticated' })
+    renderAt('/?auth_error=something_new')
+    expect(await screen.findByText('Sign-in failed. Please try again.')).toBeInTheDocument()
+  })
+
+  it('says so when the server is unreachable', async () => {
+    mockMe(500)
+    renderAt('/')
+    expect(await screen.findByText("Couldn't reach the server.")).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sign in with Google' })).not.toBeInTheDocument()
+  })
+
+  it('signs out with a POST and shows the sign-in link again', async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url === '/api/me'
+        ? new Response(JSON.stringify({ id: 'u1', email: 'photo@example.com', name: 'Photo' }), { status: 200 })
+        : new Response(null, { status: 204 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    renderAt('/')
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({ method: 'POST' }))
   })
 })

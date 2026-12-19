@@ -54,3 +54,25 @@ func TestShortCiphertext(t *testing.T) {
 		t.Errorf("err = %v, want ErrDecrypt", err)
 	}
 }
+
+func TestBadKeyLengthErrors(t *testing.T) {
+	bad := bytes.Repeat([]byte{7}, 31)
+	if _, err := Encrypt(bad, []byte("x")); err == nil {
+		t.Error("Encrypt accepted a 31-byte key")
+	}
+	ct, _ := Encrypt(key, []byte("x"))
+	if _, err := Decrypt(bad, ct); err == nil {
+		t.Error("Decrypt accepted a 31-byte key")
+	}
+}
+
+func TestEmptyPlaintext(t *testing.T) {
+	ct, err := Encrypt(key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pt, err := Decrypt(key, ct)
+	if err != nil || len(pt) != 0 {
+		t.Errorf("Decrypt = %q, %v; want empty, nil", pt, err)
+	}
+}

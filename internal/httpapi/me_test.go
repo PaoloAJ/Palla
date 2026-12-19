@@ -62,3 +62,45 @@ func TestMeAndLogout(t *testing.T) {
 		t.Errorf("after logout: status = %d, want 401", r.Code)
 	}
 }
+
+func TestLogoutWithoutSession(t *testing.T) {
+	q, _ := testdb.New(t)
+	h := New(Deps{Q: q, Sessions: &auth.Sessions{Q: q, TTL: time.Hour}})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/auth/logout", nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rec.Code)
+	}
+	cs := rec.Result().Cookies()
+	if len(cs) != 1 || cs[0].Name != "palla_session" || cs[0].MaxAge >= 0 {
+		t.Errorf("cookies = %+v, want palla_session cleared", cs)
+	}
+}
+
+func TestAPIRejectsBadSessions(t *testing.T) {
+	q, _ := testdb.New(t)
+	ctx := context.Background()
+	u, err := q.UpsertUser(ctx, db.UpsertUserParams{GoogleSub: "me-expired", Email: "x@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired := &auth.Sessions{Q: q, TTL: -time.Minute}
+	rec := httptest.NewRecorder()
+	if err := expired.Start(ctx, rec, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	h := New(Deps{Q: q, Sessions: &auth.Sessions{Q: q, TTL: time.Hour}})
+	for name, c := range map[string]*http.Cookie{
+		"expired": rec.Result().Cookies()[0],
+		"forged":  {Name: "palla_session", Value: "forged"},
+		"empty":   {Name: "palla_session", Value: ""},
+	} {
+		req := httptest.NewRequest("GET", "/api/me", nil)
+		req.AddCookie(c)
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, req)
+		if r.Code != http.StatusUnauthorized || r.Body.String() != `{"error":"unauthenticated"}` {
+			t.Errorf("%s: got %d %q", name, r.Code, r.Body.String())
+		}
+	}
+}

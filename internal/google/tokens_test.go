@@ -152,3 +152,55 @@ func TestNetworkErrorDoesNotRevoke(t *testing.T) {
 		t.Errorf("status = %q, want active", cred.Status)
 	}
 }
+
+// A cached token that no longer decrypts (e.g. after a key rotation) is refreshed, not an error.
+func TestUndecryptableCacheRefreshes(t *testing.T) {
+	f := newTokenFixture(t, 200, okRefresh)
+	enc, _ := secret.Encrypt(bytes.Repeat([]byte{1}, 32), []byte("other-key-access"))
+	exp := f.now.Add(time.Hour)
+	if err := f.q.CacheAccessToken(context.Background(), db.CacheAccessTokenParams{UserID: f.userID, AccessToken: enc, AccessExpires: &exp}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.tokens.Access(context.Background(), f.userID)
+	if err != nil || got != "new-access" {
+		t.Fatalf("Access = %q, %v; want new-access", got, err)
+	}
+	if f.hits.Load() != 1 {
+		t.Errorf("token endpoint hit %d times, want 1", f.hits.Load())
+	}
+}
+
+func TestUndecryptableRefreshTokenDoesNotRevoke(t *testing.T) {
+	f := newTokenFixture(t, 200, okRefresh)
+	f.tokens.Key = bytes.Repeat([]byte{1}, 32)
+	_, err := f.tokens.Access(context.Background(), f.userID)
+	if err == nil || errors.Is(err, ErrReconnect) {
+		t.Fatalf("err = %v, want a non-reconnect error", err)
+	}
+	if f.hits.Load() != 0 {
+		t.Error("token endpoint hit with an undecryptable refresh token")
+	}
+	cred, _ := f.q.GetCredential(context.Background(), f.userID)
+	if cred.Status != "active" {
+		t.Errorf("status = %q, want active", cred.Status)
+	}
+}
+
+func TestMissingExpiryCachedForAnHour(t *testing.T) {
+	f := newTokenFixture(t, 200, `{"access_token":"new-access","token_type":"Bearer"}`)
+	if _, err := f.tokens.Access(context.Background(), f.userID); err != nil {
+		t.Fatal(err)
+	}
+	cred, _ := f.q.GetCredential(context.Background(), f.userID)
+	if cred.AccessExpires == nil || cred.AccessExpires.Sub(f.now.Add(time.Hour)).Abs() > time.Second {
+		t.Errorf("AccessExpires = %v, want now+1h", cred.AccessExpires)
+	}
+}
+
+func TestExpiredCacheRefreshes(t *testing.T) {
+	f := newTokenFixture(t, 200, okRefresh)
+	f.cache(t, "stale", f.now.Add(-time.Minute))
+	if got, err := f.tokens.Access(context.Background(), f.userID); err != nil || got != "new-access" {
+		t.Fatalf("Access = %q, %v; want new-access", got, err)
+	}
+}

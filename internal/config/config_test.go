@@ -92,3 +92,38 @@ func TestDevRoutes(t *testing.T) {
 		t.Error("DEV_ROUTES unset: DevRoutes = true")
 	}
 }
+
+func TestLoadRejectsBadPublicURL(t *testing.T) {
+	for _, raw := range []string{"localhost:5173", "ftp://gallery.example.com", "https://", "gallery.example.com"} {
+		env := validEnv()
+		env["PUBLIC_URL"] = raw
+		_, err := Load(getenv(env))
+		if err == nil || !strings.Contains(err.Error(), "PUBLIC_URL") {
+			t.Errorf("PUBLIC_URL=%q: err = %v, want a PUBLIC_URL error", raw, err)
+		}
+	}
+}
+
+func TestLoadRejectsBadBase64(t *testing.T) {
+	for _, name := range []string{"TOKEN_ENCRYPTION_KEY", "COOKIE_SIGNING_KEY"} {
+		env := validEnv()
+		env[name] = "not base64!"
+		_, err := Load(getenv(env))
+		if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "base64") {
+			t.Errorf("%s: err = %v, want a base64 error naming it", name, err)
+		}
+	}
+}
+
+// A misconfigured server should list every problem at once, not one per restart.
+func TestLoadReportsEveryProblem(t *testing.T) {
+	_, err := Load(getenv(map[string]string{}))
+	if err == nil {
+		t.Fatal("empty environment loaded without error")
+	}
+	for _, name := range []string{"PUBLIC_URL", "DATABASE_URL", "MEDIA_DIR", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "TOKEN_ENCRYPTION_KEY", "COOKIE_SIGNING_KEY"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error does not mention %s: %v", name, err)
+		}
+	}
+}

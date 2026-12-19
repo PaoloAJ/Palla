@@ -125,3 +125,43 @@ func TestEndDeletesRow(t *testing.T) {
 		t.Error("End did not clear the cookie")
 	}
 }
+
+func TestLookupExpired(t *testing.T) {
+	s, _, uid := setup(t, false)
+	s.TTL = -time.Minute
+	if _, ok := lookupWith(s, startCookie(t, s, uid)); ok {
+		t.Error("Lookup accepted an expired session")
+	}
+}
+
+// Signing out on one device must not sign the photographer out everywhere.
+func TestEndOnlyEndsThatSession(t *testing.T) {
+	s, _, uid := setup(t, false)
+	laptop, phone := startCookie(t, s, uid), startCookie(t, s, uid)
+	if laptop.Value == phone.Value {
+		t.Fatal("two sessions got the same token")
+	}
+	req := httptest.NewRequest("POST", "/auth/logout", nil)
+	req.AddCookie(laptop)
+	if err := s.End(context.Background(), httptest.NewRecorder(), req); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := lookupWith(s, laptop); ok {
+		t.Error("ended session still valid")
+	}
+	if got, ok := lookupWith(s, phone); !ok || got != uid {
+		t.Error("ending one session ended the other")
+	}
+}
+
+func TestEndWithoutCookie(t *testing.T) {
+	s, _, _ := setup(t, false)
+	rec := httptest.NewRecorder()
+	if err := s.End(context.Background(), rec, httptest.NewRequest("POST", "/auth/logout", nil)); err != nil {
+		t.Fatalf("End without a cookie: %v", err)
+	}
+	cs := rec.Result().Cookies()
+	if len(cs) != 1 || cs[0].Name != "palla_session" || cs[0].MaxAge >= 0 {
+		t.Errorf("cookies = %+v, want palla_session cleared", cs)
+	}
+}

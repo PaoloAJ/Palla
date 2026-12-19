@@ -25,6 +25,10 @@ type signInFixture struct {
 	tokenHits      atomic.Int32
 	creates        atomic.Int32
 	usable         atomic.Bool
+	tokenStatus    atomic.Int32 // non-zero: the token endpoint fails with this status
+	createStatus   atomic.Int32 // non-zero: folder creation fails with this status
+	userinfoStatus atomic.Int32 // non-zero: userinfo fails with this status
+	userinfoBody   string       // overrides the userinfo body when set
 	mu             sync.Mutex
 	refreshToken   string // what the fake token endpoint returns ("" = omitted)
 	grantedScope   string // the "scope" field of the token response
@@ -40,6 +44,12 @@ func newSignInFixture(t *testing.T) *signInFixture {
 	google := http.NewServeMux()
 	google.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		f.tokenHits.Add(1)
+		if st := f.tokenStatus.Load(); st != 0 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(int(st))
+			_, _ = w.Write([]byte(`{"error":"invalid_request"}`))
+			return
+		}
 		f.mu.Lock()
 		rt, scope := f.refreshToken, f.grantedScope
 		f.mu.Unlock()
@@ -55,10 +65,26 @@ func newSignInFixture(t *testing.T) *signInFixture {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_, _ = w.Write([]byte(`{"sub":"google-sub-1","email":"photo@example.com","name":"Photo Grapher"}`))
+		if st := f.userinfoStatus.Load(); st != 0 {
+			w.WriteHeader(int(st))
+			return
+		}
+		f.mu.Lock()
+		body := f.userinfoBody
+		f.mu.Unlock()
+		if body == "" {
+			body = `{"sub":"google-sub-1","email":"photo@example.com","name":"Photo Grapher"}`
+		}
+		_, _ = w.Write([]byte(body))
 	})
 	google.HandleFunc("POST /drive/v3/files", func(w http.ResponseWriter, r *http.Request) {
 		n := f.creates.Add(1)
+		if st := f.createStatus.Load(); st != 0 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(int(st))
+			fmt.Fprintf(w, `{"error":{"code":%d,"message":"fail"}}`, st)
+			return
+		}
 		var body struct {
 			Name    string
 			Parents []string
@@ -343,5 +369,92 @@ func TestCallbackDriveScopeMissingKeepsWorkingToken(t *testing.T) {
 	}
 	if pt, _ := secret.Decrypt(testKey, f.credential(t).RefreshToken); string(pt) != "refresh-xyz" {
 		t.Errorf("refresh token = %q, want the working one kept", pt)
+	}
+}
+
+func TestCallbackOtherGoogleError(t *testing.T) {
+	f := newSignInFixture(t)
+	state := f.start(t)
+	rec := f.callback("error=server_error&state="+url.QueryEscape(state.Value), state)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?auth_error=google_error" {
+		t.Errorf("got %d → %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if c := cookieNamed(rec, "palla_oauth_state"); c == nil || c.MaxAge >= 0 {
+		t.Error("state cookie not cleared")
+	}
+	if f.tokenHits.Load() != 0 {
+		t.Error("code exchanged after Google reported an error")
+	}
+}
+
+// Any failure after the state check sends the photographer back with a message
+// and never signs them in.
+func TestCallbackFailuresNeverStartSession(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(f *signInFixture)
+	}{
+		{"code exchange rejected", func(f *signInFixture) { f.tokenStatus.Store(400) }},
+		{"userinfo unavailable", func(f *signInFixture) { f.userinfoStatus.Store(500) }},
+		{"userinfo without email", func(f *signInFixture) { f.userinfoBody = `{"sub":"google-sub-1","name":"No Email"}` }},
+		{"userinfo not json", func(f *signInFixture) { f.userinfoBody = `<html>` }},
+		{"drive folder creation fails", func(f *signInFixture) { f.createStatus.Store(500) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSignInFixture(t)
+			tc.setup(f)
+			rec := f.signIn(t)
+			if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?auth_error=sign_in_failed" {
+				t.Errorf("got %d → %q, want /?auth_error=sign_in_failed", rec.Code, rec.Header().Get("Location"))
+			}
+			if cookieNamed(rec, "palla_session") != nil {
+				t.Error("session started despite the failure")
+			}
+		})
+	}
+}
+
+// The state cookie is single-use: the callback clears it.
+func TestCallbackStateClearedAfterUse(t *testing.T) {
+	f := newSignInFixture(t)
+	rec := f.signIn(t)
+	if c := cookieNamed(rec, "palla_oauth_state"); c == nil || c.MaxAge >= 0 || c.Path != "/auth/google" {
+		t.Errorf("state cookie after callback = %+v, want cleared on /auth/google", c)
+	}
+}
+
+func TestCallbackCachesAccessToken(t *testing.T) {
+	f := newSignInFixture(t)
+	before := time.Now()
+	f.signIn(t)
+	cred := f.credential(t)
+	if pt, err := secret.Decrypt(testKey, cred.AccessToken); err != nil || string(pt) != "acc" {
+		t.Errorf("cached access token = %q, %v; want acc", pt, err)
+	}
+	if cred.AccessExpires == nil || cred.AccessExpires.Before(before.Add(55*time.Minute)) {
+		t.Errorf("AccessExpires = %v, want about an hour out", cred.AccessExpires)
+	}
+	if cred.Status != "active" {
+		t.Errorf("status = %q, want active", cred.Status)
+	}
+}
+
+// A user who changes their Google email keeps the same Palla account.
+func TestCallbackEmailChangeKeepsAccount(t *testing.T) {
+	f := newSignInFixture(t)
+	f.signIn(t)
+	first := f.credential(t).UserID
+	f.mu.Lock()
+	f.userinfoBody = `{"sub":"google-sub-1","email":"new@example.com","name":"Photo Grapher"}`
+	f.mu.Unlock()
+	if rec := f.signIn(t); rec.Header().Get("Location") != "/" {
+		t.Fatalf("Location = %q", rec.Header().Get("Location"))
+	}
+	u, err := f.q.GetUser(context.Background(), first)
+	if err != nil || u.Email != "new@example.com" {
+		t.Errorf("user = %+v, %v; want same id with new email", u, err)
+	}
+	if f.creates.Load() != 1 {
+		t.Errorf("CreateFolder called %d times, want 1", f.creates.Load())
 	}
 }
