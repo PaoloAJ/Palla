@@ -159,3 +159,96 @@ func TestWritePermissions(t *testing.T) {
 		}
 	}
 }
+
+// fill writes every rendition of a photo so it has a directory on disk.
+func fill(t *testing.T, s *Store, galleryID, photoID uuid.UUID) {
+	t.Helper()
+	for _, sz := range Sizes {
+		if err := s.Write(galleryID, photoID, sz, bytes.NewReader(jpegBytes)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func exists(t *testing.T, path string) bool {
+	t.Helper()
+	_, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return true
+}
+
+func TestRemovePhotoOnlyThatDir(t *testing.T) {
+	s := &Store{Dir: t.TempDir()}
+	g, p, sibling := uuid.New(), uuid.New(), uuid.New()
+	fill(t, s, g, p)
+	fill(t, s, g, sibling)
+
+	if err := s.RemovePhoto(g, p); err != nil {
+		t.Fatal(err)
+	}
+	if exists(t, filepath.Join(s.Dir, g.String(), p.String())) {
+		t.Error("photo directory survived")
+	}
+	if ok, err := s.HasAll(g, sibling); err != nil || !ok {
+		t.Errorf("sibling photo: HasAll = %v, %v", ok, err)
+	}
+}
+
+func TestRemoveGallery(t *testing.T) {
+	s := &Store{Dir: t.TempDir()}
+	g, other, p, q := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	fill(t, s, g, p)
+	fill(t, s, other, q)
+
+	if err := s.RemoveGallery(g); err != nil {
+		t.Fatal(err)
+	}
+	if exists(t, filepath.Join(s.Dir, g.String())) {
+		t.Error("gallery directory survived")
+	}
+	if ok, err := s.HasAll(other, q); err != nil || !ok {
+		t.Errorf("other gallery: HasAll = %v, %v", ok, err)
+	}
+	if !exists(t, s.Dir) {
+		t.Error("media root removed")
+	}
+}
+
+func TestRemoveGalleryNilID(t *testing.T) {
+	s := &Store{Dir: t.TempDir()}
+	g, p := uuid.New(), uuid.New()
+	fill(t, s, g, p)
+
+	if err := s.RemoveGallery(uuid.Nil); err == nil {
+		t.Error("RemoveGallery(uuid.Nil): want an error")
+	}
+	if err := s.RemovePhoto(uuid.Nil, p); err == nil {
+		t.Error("RemovePhoto(uuid.Nil, p): want an error")
+	}
+	if err := s.RemovePhoto(g, uuid.Nil); err == nil {
+		t.Error("RemovePhoto(g, uuid.Nil): want an error")
+	}
+	if ok, err := s.HasAll(g, p); err != nil || !ok {
+		t.Errorf("after refused removals: HasAll = %v, %v", ok, err)
+	}
+}
+
+func TestRemoveMissingDirIsNil(t *testing.T) {
+	s := &Store{Dir: t.TempDir()}
+	if err := s.RemovePhoto(uuid.New(), uuid.New()); err != nil {
+		t.Errorf("RemovePhoto: %v", err)
+	}
+	if err := s.RemoveGallery(uuid.New()); err != nil {
+		t.Errorf("RemoveGallery: %v", err)
+	}
+	// A store whose root was never created is fine too.
+	missing := &Store{Dir: filepath.Join(t.TempDir(), "never-made")}
+	if err := missing.RemoveGallery(uuid.New()); err != nil {
+		t.Errorf("RemoveGallery under a missing root: %v", err)
+	}
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"palla/internal/account"
 	"palla/internal/auth"
 	"palla/internal/clientpage"
 	"palla/internal/db"
@@ -23,6 +24,7 @@ type Deps struct {
 	SignIn    *google.SignIn
 	Web       fs.FS
 	Galleries *gallery.Service
+	Accounts  *account.Service
 	Client    *clientpage.Pages
 	// GalleryCookies is required whenever Client is set.
 	GalleryCookies *auth.GalleryCookies
@@ -53,14 +55,17 @@ func New(d Deps) http.Handler {
 	// Everything under /api needs a signed-in photographer.
 	api := engine.Group("/api", requireUser(d.Sessions))
 	api.GET("/me", d.me)
+	api.DELETE("/me", d.deleteAccount)
 	api.GET("/galleries", d.listGalleries)
 	api.POST("/galleries", d.createGallery)
 	api.GET("/galleries/:id", d.getGallery)
 	api.PATCH("/galleries/:id", d.patchGallery)
+	api.DELETE("/galleries/:id", d.deleteGallery)
 	api.GET("/galleries/:id/favorites", d.galleryFavorites)
 	api.POST("/galleries/:id/photos", d.registerPhoto)
 	api.PUT("/photos/:id/sizes/:size", d.putSize)
 	api.POST("/photos/:id/complete", d.completePhoto)
+	api.DELETE("/photos/:id", d.deletePhoto)
 
 	// Web-sized copies sit outside /api so <img> tags can use them. Owners see
 	// their own ready photos; anyone else, including a request with an invalid

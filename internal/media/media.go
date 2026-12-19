@@ -110,3 +110,33 @@ func (s *Store) HasAll(galleryID, photoID uuid.UUID) (bool, error) {
 	}
 	return true, nil
 }
+
+// ErrNilID refuses a removal that names no gallery or photo; with uuid.Nil
+// the path would still be a real directory, so it is never built.
+var ErrNilID = errors.New("media: nil id")
+
+// RemovePhoto deletes every rendition of one photo: {Dir}/{gallery}/{photo}.
+// A photo with no directory is not an error.
+func (s *Store) RemovePhoto(galleryID, photoID uuid.UUID) error {
+	if galleryID == uuid.Nil || photoID == uuid.Nil {
+		return ErrNilID
+	}
+	return removeDir(filepath.Join(s.Dir, galleryID.String(), photoID.String()))
+}
+
+// RemoveGallery deletes every photo of one gallery: {Dir}/{gallery}. A
+// gallery with no directory is not an error.
+func (s *Store) RemoveGallery(galleryID uuid.UUID) error {
+	if galleryID == uuid.Nil {
+		return ErrNilID
+	}
+	return removeDir(filepath.Join(s.Dir, galleryID.String()))
+}
+
+func removeDir(dir string) error {
+	// os.RemoveAll already treats a missing path as success.
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("media: remove %s: %w", dir, err)
+	}
+	return nil
+}

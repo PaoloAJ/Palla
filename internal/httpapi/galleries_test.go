@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"palla/internal/account"
 	"palla/internal/auth"
 	"palla/internal/clientpage"
 	"palla/internal/db"
@@ -34,6 +35,10 @@ type env struct {
 	tokens  *gallerytest.FakeTokens
 	owner   *http.Cookie
 	other   *http.Cookie
+	q       *db.Queries
+	store   *media.Store
+	revoker *fakeRevoker
+	login   func(sub string, withRoot bool) *http.Cookie
 }
 
 func newEnv(t *testing.T) *env {
@@ -69,7 +74,7 @@ func newEnv(t *testing.T) *env {
 		}
 		return rec.Result().Cookies()[0]
 	}
-	e := &env{drive: drive, tokens: tokens, tx: tx}
+	e := &env{drive: drive, tokens: tokens, tx: tx, q: q, store: store, revoker: &fakeRevoker{}, login: login}
 	e.owner = login("owner", true)
 	e.other = login("other", false)
 	e.ownerID = ownerID
@@ -80,7 +85,8 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	cookies := &auth.GalleryCookies{Key: []byte("0123456789abcdef0123456789abcdef")}
-	e.h = New(Deps{Q: q, Sessions: s, Galleries: svc, Client: pages, GalleryCookies: cookies})
+	accounts := &account.Service{Q: q, Revoker: e.revoker, Media: store}
+	e.h = New(Deps{Q: q, Sessions: s, Galleries: svc, Client: pages, GalleryCookies: cookies, Accounts: accounts})
 	return e
 }
 

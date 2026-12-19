@@ -337,3 +337,29 @@ func (d Deps) serveImg(c *gin.Context) {
 	h.Set("ETag", fmt.Sprintf(`"%s-%s-%x"`, id, size, info.ModTime().UnixNano()))
 	http.ServeContent(c.Writer, c.Request, "", info.ModTime(), f)
 }
+
+// deletePhoto trashes the photo's original in Drive and removes it from Palla.
+func (d Deps) deletePhoto(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	if err := d.Galleries.DeletePhoto(c.Request.Context(), currentUser(c), id); err != nil {
+		driveError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// deleteGallery trashes the gallery's Drive folder and removes it from Palla.
+func (d Deps) deleteGallery(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	if err := d.Galleries.DeleteGallery(c.Request.Context(), currentUser(c), id); err != nil {
+		driveError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
