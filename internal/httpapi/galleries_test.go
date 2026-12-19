@@ -372,3 +372,18 @@ func TestDevRouteGone(t *testing.T) {
 	e := newEnv(t)
 	e.expect(t, e.do(e.owner, "POST", "/api/dev/upload-session", nil), http.StatusNotFound, "")
 }
+
+func TestCompleteRejectsFileOfAnotherPhoto(t *testing.T) {
+	e := newEnv(t)
+	_, first := e.readyPhoto(t)
+	if first == "" {
+		t.Fatal("no photo")
+	}
+	g := e.createGallery(t)
+	second := e.register(t, g.ID)
+	e.putAll(t, second)
+	e.drive.Mu.Lock()
+	e.drive.Files["file-1"] = google.FileInfo{ID: "file-1", Size: 1000, Parents: []string{e.drive.Sessions[len(e.drive.Sessions)-1].ParentID}}
+	e.drive.Mu.Unlock()
+	e.expect(t, e.do(e.owner, "POST", "/api/photos/"+second+"/complete", []byte(`{"driveFileId":"file-1"}`)), http.StatusConflict, "upload_incomplete")
+}

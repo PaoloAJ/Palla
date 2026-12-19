@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"palla/internal/db"
 	"palla/internal/google"
@@ -143,7 +144,12 @@ func (s *Service) Complete(ctx context.Context, ownerID, photoID uuid.UUID, driv
 	if info.Trashed || !contains(info.Parents, row.GalleryFolderID) || info.Size != row.Bytes {
 		return db.Photo{}, fmt.Errorf("%w: file does not match the registered photo", ErrUploadIncomplete)
 	}
-	return s.Q.MarkPhotoReady(ctx, db.MarkPhotoReadyParams{ID: row.ID, DriveFileID: &driveFileID})
+	p, err := s.Q.MarkPhotoReady(ctx, db.MarkPhotoReadyParams{ID: row.ID, DriveFileID: &driveFileID})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "photos_drive_file_id_key" {
+		return db.Photo{}, fmt.Errorf("%w: file belongs to another photo", ErrUploadIncomplete)
+	}
+	return p, err
 }
 
 func contains(list []string, v string) bool {
