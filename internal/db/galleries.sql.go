@@ -75,6 +75,46 @@ func (q *Queries) GetGallery(ctx context.Context, arg GetGalleryParams) (Gallery
 	return i, err
 }
 
+const getGalleryBySlug = `-- name: GetGalleryBySlug :one
+SELECT g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at, u.name AS owner_name
+FROM galleries g
+JOIN users u ON u.id = g.owner_id
+WHERE g.slug = $1
+`
+
+type GetGalleryBySlugRow struct {
+	ID            uuid.UUID
+	OwnerID       uuid.UUID
+	Slug          string
+	Title         string
+	DriveFolderID string
+	PasswordHash  *string
+	Downloads     bool
+	ExpiresAt     *time.Time
+	CoverPhotoID  *uuid.UUID
+	CreatedAt     time.Time
+	OwnerName     string
+}
+
+func (q *Queries) GetGalleryBySlug(ctx context.Context, slug string) (GetGalleryBySlugRow, error) {
+	row := q.db.QueryRow(ctx, getGalleryBySlug, slug)
+	var i GetGalleryBySlugRow
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Slug,
+		&i.Title,
+		&i.DriveFolderID,
+		&i.PasswordHash,
+		&i.Downloads,
+		&i.ExpiresAt,
+		&i.CoverPhotoID,
+		&i.CreatedAt,
+		&i.OwnerName,
+	)
+	return i, err
+}
+
 const listGalleries = `-- name: ListGalleries :many
 SELECT g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at, (
     SELECT count(*) FROM photos p WHERE p.gallery_id = g.id AND p.status = 'ready'
