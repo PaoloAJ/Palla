@@ -25,6 +25,27 @@ func requireUser(s *auth.Sessions) gin.HandlerFunc {
 	}
 }
 
+// optionalUser stores the user's ID when the request carries a valid session and
+// carries on either way; a missing, invalid or expired cookie is not an error.
+func optionalUser(s *auth.Sessions) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if uid, ok := s.Lookup(c.Request); ok {
+			c.Set(userIDKey, uid)
+		}
+		c.Next()
+	}
+}
+
+// userFrom returns the user stored by optionalUser or requireUser, if any.
+func userFrom(c *gin.Context) (uuid.UUID, bool) {
+	v, ok := c.Get(userIDKey)
+	if !ok {
+		return uuid.UUID{}, false
+	}
+	uid, ok := v.(uuid.UUID)
+	return uid, ok
+}
+
 // currentUser returns the user stored by requireUser. Only call it from handlers
 // mounted behind requireUser.
 func currentUser(c *gin.Context) uuid.UUID {

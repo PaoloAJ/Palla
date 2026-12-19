@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Home from './Home'
@@ -80,5 +80,18 @@ describe('Home', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('puts the theme control in the app header, signed out and signed in', async () => {
+    mockMe(401, { error: 'unauthenticated' })
+    const out = renderAt('/')
+    await screen.findByRole('link', { name: 'Sign in with Google' })
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Dark' })).toBeInTheDocument()
+    out.unmount()
+
+    mockMe(200, { id: 'u1', email: 'photo@example.com', name: 'Photo' })
+    renderAt('/')
+    await screen.findByText('Signed in as photo@example.com')
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Dark' })).toBeInTheDocument()
   })
 })

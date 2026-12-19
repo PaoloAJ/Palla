@@ -10,7 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"palla/internal/auth"
+	"palla/internal/clientpage"
 	"palla/internal/db"
 	"palla/internal/db/testdb"
 	"palla/internal/gallery"
@@ -23,6 +26,7 @@ var jpegBody = []byte{0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3}
 
 type env struct {
 	h      http.Handler
+	tx     pgx.Tx
 	drive  *gallerytest.FakeDrive
 	tokens *gallerytest.FakeTokens
 	owner  *http.Cookie
@@ -31,7 +35,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	q, _ := testdb.New(t)
+	q, tx := testdb.New(t)
 	ctx := context.Background()
 	s := &auth.Sessions{Q: q, TTL: time.Hour}
 	drive := &gallerytest.FakeDrive{Folders: map[string]gallerytest.Folder{"root-1": {Name: "Palla"}}}
@@ -58,13 +62,15 @@ func newEnv(t *testing.T) *env {
 		}
 		return rec.Result().Cookies()[0]
 	}
-	e := &env{drive: drive, tokens: tokens}
+	e := &env{drive: drive, tokens: tokens, tx: tx}
 	e.owner = login("owner", true)
 	e.other = login("other", false)
-	e.h = New(Deps{
-		Q: q, Sessions: s,
-		Galleries: &gallery.Service{Q: q, Tokens: tokens, Drive: drive, Media: store, RootName: "Palla"},
-	})
+	svc := &gallery.Service{Q: q, Tokens: tokens, Drive: drive, Media: store, RootName: "Palla"}
+	pages, err := clientpage.New(svc, clientpage.Assets{Dev: true}, "https://palla.example", time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = New(Deps{Q: q, Sessions: s, Galleries: svc, Client: pages})
 	return e
 }
 
@@ -99,11 +105,12 @@ func decode(t *testing.T, rec *httptest.ResponseRecorder, v any) {
 }
 
 type gotGallery struct {
-	ID         string `json:"id"`
-	Slug       string `json:"slug"`
-	Title      string `json:"title"`
-	CreatedAt  string `json:"createdAt"`
-	PhotoCount int    `json:"photoCount"`
+	ID           string  `json:"id"`
+	Slug         string  `json:"slug"`
+	Title        string  `json:"title"`
+	CreatedAt    string  `json:"createdAt"`
+	PhotoCount   int     `json:"photoCount"`
+	CoverPhotoID *string `json:"coverPhotoId"`
 }
 
 const registerBody = `{"filename":"a.jpg","mime":"image/jpeg","bytes":1000,"width":400,"height":300}`
@@ -162,6 +169,9 @@ func TestGalleryFlowOverHTTP(t *testing.T) {
 	decode(t, rec, &list)
 	if len(list.Galleries) != 1 || list.Galleries[0].ID != g.ID || list.Galleries[0].PhotoCount != 0 {
 		t.Fatalf("list = %s", rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), `"coverPhotoId":null`) {
+		t.Errorf("list before upload = %s, want coverPhotoId null", rec.Body)
 	}
 
 	rec = e.do(e.owner, "POST", "/api/galleries/"+g.ID+"/photos",
@@ -251,6 +261,9 @@ func TestGalleryFlowOverHTTP(t *testing.T) {
 	if list.Galleries[0].PhotoCount != 1 {
 		t.Errorf("photoCount = %d, want 1", list.Galleries[0].PhotoCount)
 	}
+	if c := list.Galleries[0].CoverPhotoID; c == nil || *c != reg.PhotoID {
+		t.Errorf("coverPhotoId = %v, want %s", c, reg.PhotoID)
+	}
 }
 
 func TestPhotoWithoutTakenAtHasNullAndFirstPosition(t *testing.T) {
@@ -291,7 +304,6 @@ func TestForeignIDsAre404(t *testing.T) {
 		{"POST", "/api/galleries/" + g.ID + "/photos", []byte(registerBody)},
 		{"PUT", "/api/photos/" + photoID + "/sizes/s", jpegBody},
 		{"POST", "/api/photos/" + photoID + "/complete", []byte(`{"driveFileId":"file-1"}`)},
-		{"GET", "/img/" + photoID + "/s", nil},
 		{"GET", "/api/galleries/00000000-0000-0000-0000-000000000000", nil},
 	} {
 		rec := e.do(e.other, r.method, r.path, r.body)
@@ -311,7 +323,7 @@ func TestErrorCodes(t *testing.T) {
 	for _, r := range []struct{ method, path string }{
 		{"GET", "/api/galleries"}, {"POST", "/api/galleries"}, {"GET", "/api/galleries/x"},
 		{"POST", "/api/galleries/x/photos"}, {"PUT", "/api/photos/x/sizes/s"},
-		{"POST", "/api/photos/x/complete"}, {"GET", "/img/x/s"},
+		{"POST", "/api/photos/x/complete"},
 	} {
 		e.expect(t, e.do(nil, r.method, r.path, nil), http.StatusUnauthorized, "unauthenticated")
 	}

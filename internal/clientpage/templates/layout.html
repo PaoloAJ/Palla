@@ -1,0 +1,40 @@
+{{define "layout" -}}
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('palla.theme')==='dark'?'dark':'light'}catch(e){}</script>
+<script>try{var v=sessionStorage.getItem('palla.view');if(v==='reel'||(!v&&innerWidth<640))document.documentElement.dataset.view='reel'}catch(e){if(innerWidth<640)document.documentElement.dataset.view='reel'}</script>
+<title>{{.Title}}</title>
+<meta name="robots" content="noindex">
+{{- with .OG}}
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:type" content="website">
+{{- with .Image}}
+<meta property="og:image" content="{{.}}">
+{{- end}}
+{{- end}}
+{{- if .Assets.Dev}}
+<script type="module" src="/@vite/client"></script>
+<script type="module" src="/src/client/main.ts"></script>
+{{- else}}
+{{- range .Assets.Preload}}
+<link rel="preload" href="{{.}}" as="font" type="font/woff2" crossorigin>
+{{- end}}
+{{- range .Assets.Styles}}
+<link rel="stylesheet" href="{{.}}">
+{{- end}}
+{{- range .Assets.Modules}}
+<link rel="modulepreload" href="{{.}}">
+{{- end}}
+{{- with .Assets.Script}}
+<script type="module" src="{{.}}"></script>
+{{- end}}
+{{- end}}
+</head>
+<body>
+{{template "content" .}}
+</body>
+</html>
+{{end}}

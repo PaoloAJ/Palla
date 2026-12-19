@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createGallery = `-- name: CreateGallery :one
@@ -76,11 +75,49 @@ func (q *Queries) GetGallery(ctx context.Context, arg GetGalleryParams) (Gallery
 	return i, err
 }
 
+const getGalleryBySlug = `-- name: GetGalleryBySlug :one
+SELECT g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at, u.name AS owner_name
+FROM galleries g
+JOIN users u ON u.id = g.owner_id
+WHERE g.slug = $1
+`
+
+type GetGalleryBySlugRow struct {
+	Gallery   Gallery
+	OwnerName string
+}
+
+func (q *Queries) GetGalleryBySlug(ctx context.Context, slug string) (GetGalleryBySlugRow, error) {
+	row := q.db.QueryRow(ctx, getGalleryBySlug, slug)
+	var i GetGalleryBySlugRow
+	err := row.Scan(
+		&i.Gallery.ID,
+		&i.Gallery.OwnerID,
+		&i.Gallery.Slug,
+		&i.Gallery.Title,
+		&i.Gallery.DriveFolderID,
+		&i.Gallery.PasswordHash,
+		&i.Gallery.Downloads,
+		&i.Gallery.ExpiresAt,
+		&i.Gallery.CoverPhotoID,
+		&i.Gallery.CreatedAt,
+		&i.OwnerName,
+	)
+	return i, err
+}
+
 const listGalleries = `-- name: ListGalleries :many
 SELECT g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at, (
     SELECT count(*) FROM photos p WHERE p.gallery_id = g.id AND p.status = 'ready'
-)::bigint AS photo_count
+)::bigint AS photo_count,
+cv.id AS cover_id
 FROM galleries g
+LEFT JOIN photos cv ON cv.id = (
+    SELECT p.id FROM photos p
+    WHERE p.gallery_id = g.id AND p.status = 'ready'
+    ORDER BY COALESCE(p.id = g.cover_photo_id, false) DESC, p.position, p.created_at
+    LIMIT 1
+)
 WHERE g.owner_id = $1
 ORDER BY g.created_at DESC, g.id
 `
@@ -94,9 +131,10 @@ type ListGalleriesRow struct {
 	PasswordHash  *string
 	Downloads     bool
 	ExpiresAt     *time.Time
-	CoverPhotoID  pgtype.UUID
+	CoverPhotoID  *uuid.UUID
 	CreatedAt     time.Time
 	PhotoCount    int64
+	CoverID       *uuid.UUID
 }
 
 func (q *Queries) ListGalleries(ctx context.Context, ownerID uuid.UUID) ([]ListGalleriesRow, error) {
@@ -120,6 +158,7 @@ func (q *Queries) ListGalleries(ctx context.Context, ownerID uuid.UUID) ([]ListG
 			&i.CoverPhotoID,
 			&i.CreatedAt,
 			&i.PhotoCount,
+			&i.CoverID,
 		); err != nil {
 			return nil, err
 		}

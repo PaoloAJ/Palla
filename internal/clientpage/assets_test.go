@@ -1,0 +1,104 @@
+package clientpage
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+const testManifest = `{
+  "index.html": {"file": "assets/app-1.js", "isEntry": true, "css": ["assets/app-1.css"]},
+  "src/client/main.ts": {
+    "file": "assets/gallery-2.js",
+    "isEntry": true,
+    "css": ["assets/gallery-2.css"],
+    "assets": [
+      "assets/instrument-serif-latin-400-italic-AAA.woff2",
+      "assets/instrument-serif-latin-400-italic-BBB.woff",
+      "assets/instrument-sans-latin-400-normal-CCC.woff2",
+      "assets/instrument-sans-latin-400-normal-DDD.woff",
+      "assets/instrument-sans-latin-500-normal-EEE.woff2"
+    ]
+  }
+}`
+
+func TestLoadAssetsFromManifest(t *testing.T) {
+	web := fstest.MapFS{
+		"index.html":          {Data: []byte("<title>Palla</title>")},
+		".vite/manifest.json": {Data: []byte(testManifest)},
+	}
+	got, err := LoadAssets(web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Assets{
+		Script: "/assets/gallery-2.js",
+		Styles: []string{"/assets/gallery-2.css"},
+		Preload: []string{
+			"/assets/instrument-serif-latin-400-italic-AAA.woff2",
+			"/assets/instrument-sans-latin-400-normal-CCC.woff2",
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("LoadAssets = %+v, want %+v", got, want)
+	}
+}
+
+func TestLoadAssetsDevWhenUnbuilt(t *testing.T) {
+	if got, err := LoadAssets(fstest.MapFS{".gitkeep": {}}); err != nil || !reflect.DeepEqual(got, Assets{Dev: true}) {
+		t.Errorf("unbuilt dist: LoadAssets = %+v, %v; want Dev", got, err)
+	}
+	if got, err := LoadAssets(nil); err != nil || !reflect.DeepEqual(got, Assets{Dev: true}) {
+		t.Errorf("nil fs: LoadAssets = %+v, %v; want Dev", got, err)
+	}
+}
+
+func TestLoadAssetsIndexWithoutManifest(t *testing.T) {
+	_, err := LoadAssets(fstest.MapFS{"index.html": {Data: []byte("<title>Palla</title>")}})
+	want := "web build has no manifest; run cd web && npm run build"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want %s", err, want)
+	}
+}
+
+func TestLoadAssetsManifestWithoutEntry(t *testing.T) {
+	web := fstest.MapFS{
+		"index.html":          {Data: []byte("<title>Palla</title>")},
+		".vite/manifest.json": {Data: []byte(`{"index.html": {"file": "assets/app-1.js", "isEntry": true}}`)},
+	}
+	if _, err := LoadAssets(web); err == nil {
+		t.Error("LoadAssets without the client entry: err = nil")
+	}
+}
+
+func TestLoadAssetsWalksImportedChunks(t *testing.T) {
+	web := fstest.MapFS{
+		"index.html": {Data: []byte("<title>Palla</title>")},
+		".vite/manifest.json": {Data: []byte(`{
+  "src/client/main.ts": {"file": "assets/gallery-2.js", "isEntry": true, "css": ["assets/gallery-2.css"], "imports": ["_a.js", "_b.js"]},
+  "_a.js": {"file": "assets/a-3.js", "imports": ["_b.js"]},
+  "_b.js": {"file": "assets/b-4.js", "css": ["assets/b-4.css", "assets/gallery-2.css"]}
+}`)},
+	}
+	got, err := LoadAssets(web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/assets/a-3.js", "/assets/b-4.js"}; !reflect.DeepEqual(got.Modules, want) {
+		t.Errorf("Modules = %v, want %v", got.Modules, want)
+	}
+	if want := []string{"/assets/gallery-2.css", "/assets/b-4.css"}; !reflect.DeepEqual(got.Styles, want) {
+		t.Errorf("Styles = %v, want %v", got.Styles, want)
+	}
+}
+
+func TestLoadAssetsMissingImportedChunk(t *testing.T) {
+	web := fstest.MapFS{
+		"index.html":          {Data: []byte("<title>Palla</title>")},
+		".vite/manifest.json": {Data: []byte(`{"src/client/main.ts": {"file": "assets/g.js", "imports": ["_gone.js"]}}`)},
+	}
+	if _, err := LoadAssets(web); err == nil {
+		t.Error("LoadAssets with a dangling import: err = nil")
+	}
+}

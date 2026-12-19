@@ -16,6 +16,7 @@ import (
 	"github.com/joho/godotenv"
 
 	"palla/internal/auth"
+	"palla/internal/clientpage"
 	"palla/internal/config"
 	"palla/internal/db"
 	"palla/internal/gallery"
@@ -97,11 +98,22 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	assets, err := clientpage.LoadAssets(webFS)
+	if err != nil {
+		return err
+	}
+	if assets.Dev {
+		slog.Warn("web app is not built; client pages will load their script and styles from the Vite dev server")
+	}
+	pages, err := clientpage.New(galleries, assets, cfg.PublicURL.String(), time.Now)
+	if err != nil {
+		return err
+	}
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
 		Handler: httpapi.New(httpapi.Deps{Q: q, Sessions: sessions, SignIn: signIn, Web: webFS,
-			Galleries: galleries,
+			Galleries: galleries, Client: pages,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

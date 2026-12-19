@@ -108,6 +108,34 @@ func (q *Queries) GetOwnedPhoto(ctx context.Context, arg GetOwnedPhotoParams) (G
 	return i, err
 }
 
+const getVisitorPhoto = `-- name: GetVisitorPhoto :one
+SELECT p.id, p.gallery_id, p.status, g.expires_at, g.password_hash
+FROM photos p
+JOIN galleries g ON g.id = p.gallery_id
+WHERE p.id = $1
+`
+
+type GetVisitorPhotoRow struct {
+	ID           uuid.UUID
+	GalleryID    uuid.UUID
+	Status       string
+	ExpiresAt    *time.Time
+	PasswordHash *string
+}
+
+func (q *Queries) GetVisitorPhoto(ctx context.Context, id uuid.UUID) (GetVisitorPhotoRow, error) {
+	row := q.db.QueryRow(ctx, getVisitorPhoto, id)
+	var i GetVisitorPhotoRow
+	err := row.Scan(
+		&i.ID,
+		&i.GalleryID,
+		&i.Status,
+		&i.ExpiresAt,
+		&i.PasswordHash,
+	)
+	return i, err
+}
+
 const listReadyPhotos = `-- name: ListReadyPhotos :many
 SELECT id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at FROM photos
 WHERE gallery_id = $1 AND status = 'ready'

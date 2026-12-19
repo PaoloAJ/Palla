@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { DragEvent } from 'react'
+import type { CSSProperties, DragEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, errorCode, isTerminal } from '../api/client'
 import type { Gallery, Photo } from '../api/types'
 import ErrorMessage from '../components/ErrorMessage'
+import ThemeControl from '../components/ThemeControl'
 import { runQueue, uploadPhoto } from '../lib/uploader'
 import type { UploadState } from '../lib/uploader'
 
@@ -27,6 +28,8 @@ export default function GalleryPage() {
   const [loadFailed, setLoadFailed] = useState<string | null>(null)
   const [rows, setRows] = useState<Row[]>([])
   const [dragging, setDragging] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const input = useRef<HTMLInputElement>(null)
   const states = useRef(new Map<number, UploadState>())
 
@@ -39,6 +42,8 @@ export default function GalleryPage() {
       (err) => setLoadFailed(errorCode(err)),
     )
   }, [id])
+
+  useEffect(() => () => clearTimeout(copyTimer.current), [])
 
   // A file dropped just outside the drop zone would otherwise navigate away and kill running uploads.
   useEffect(() => {
@@ -117,6 +122,17 @@ export default function GalleryPage() {
     void runQueue(queued, (q) => run(q.row, q.order), 3)
   }
 
+  function copyLink(url: string) {
+    navigator.clipboard.writeText(url).then(
+      () => {
+        setCopied(true)
+        clearTimeout(copyTimer.current)
+        copyTimer.current = setTimeout(() => setCopied(false), 2000)
+      },
+      () => {},
+    )
+  }
+
   function onDrop(e: DragEvent) {
     e.preventDefault()
     setDragging(false)
@@ -126,18 +142,30 @@ export default function GalleryPage() {
   if (loadFailed) return <main><p><ErrorMessage code={loadFailed} fallback="Couldn't load this gallery." /></p></main>
   if (!gallery) return <main><p>Loading…</p></main>
 
+  const clientUrl = `${window.location.origin}/g/${gallery.slug}`
+
   return (
     <main>
-      <p><Link to="/">All galleries</Link></p>
-      <h1>{gallery.title}</h1>
+      <header className="app-header">
+        <Link to="/" className="back-link">All galleries</Link>
+        <ThemeControl />
+      </header>
+      <div className="page">
+      <h1 className="gallery-title">{gallery.title}</h1>
+      <p className="client-link">
+        <a href={`/g/${gallery.slug}`} target="_blank" rel="noopener">{clientUrl}</a>
+        <button type="button" className="text-button" onClick={() => copyLink(clientUrl)}>
+          {copied ? 'Link copied' : 'Copy link'}
+        </button>
+      </p>
       <div
+        className={dragging ? 'drop is-dragging' : 'drop'}
         onDragOver={(e) => {
           e.preventDefault()
           setDragging(true)
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        style={{ border: '2px dashed #999', padding: '1rem', background: dragging ? '#eee' : undefined }}
       >
         <p>Drop photos here, or</p>
         <input
@@ -146,27 +174,29 @@ export default function GalleryPage() {
           multiple
           accept="image/jpeg,image/png"
           aria-label="Choose photos"
+          id="choose-photos"
           onChange={(e) => {
             if (e.target.files) addFiles(e.target.files)
             e.target.value = ''
           }}
         />
+        <label htmlFor="choose-photos">Choose photos</label>
       </div>
       {rows.length > 0 && (
-        <ul>
+        <ul className="uploads">
           {rows.map((r) => (
             <li key={r.key}>
               {r.file.name}{' '}
               {typeof r.outcome === 'string' ? (
                 <>
                   <progress value={r.progress} max={1} aria-label={`Progress for ${r.file.name}`} />{' '}
-                  {r.outcome === 'done' && <span>Done</span>}
+                  {r.outcome === 'done' && <span className="upload-done">Done</span>}
                 </>
               ) : (
                 <>
                   <ErrorMessage code={r.outcome.error} />{' '}
                   {!isTerminal(r.outcome.error) && (
-                    <button onClick={() => void run(r)}>Retry</button>
+                    <button type="button" className="text-button" onClick={() => void run(r)}>Retry</button>
                   )}
                 </>
               )}
@@ -174,18 +204,20 @@ export default function GalleryPage() {
           ))}
         </ul>
       )}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 }}>
+      <ul className="grid">
         {photos.map((p) => (
-          <img
-            key={p.id}
-            src={`/img/${p.id}/s`}
-            alt={p.filename}
-            width={p.width}
-            height={p.height}
-            loading="lazy"
-            style={{ height: 'auto', maxWidth: 200 }}
-          />
+          <li key={p.id} style={{ '--r': p.width / p.height } as CSSProperties}>
+            <img
+              src={`/img/${p.id}/s`}
+              alt={p.filename}
+              width={p.width}
+              height={p.height}
+              loading="lazy"
+            />
+          </li>
         ))}
+        <li className="grid-end" aria-hidden="true" />
+      </ul>
       </div>
     </main>
   )

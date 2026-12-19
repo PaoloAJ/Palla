@@ -1,0 +1,42 @@
+package httpapi
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func TestClientGalleryRoutes(t *testing.T) {
+	e := newEnv(t)
+	gid, photo := e.readyPhoto(t)
+	rec := e.do(e.owner, "GET", "/api/galleries/"+gid, nil)
+	e.expect(t, rec, http.StatusOK, "")
+	var g struct {
+		Gallery gotGallery `json:"gallery"`
+	}
+	decode(t, rec, &g)
+	if g.Gallery.Slug == "" {
+		t.Fatalf("gallery detail = %s", rec.Body)
+	}
+
+	rec = e.do(nil, "GET", "/g/"+g.Gallery.Slug, nil)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/html; charset=utf-8" {
+		t.Fatalf("GET /g/slug: %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	for _, want := range []string{"<h1>Wedding</h1>", "/img/" + photo + "/s", "1 photo<"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("GET /g/slug body missing %q\n%s", want, rec.Body)
+		}
+	}
+
+	rec = e.do(nil, "HEAD", "/g/"+g.Gallery.Slug, nil)
+	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+		t.Errorf("HEAD /g/slug: %d with %d body bytes", rec.Code, rec.Body.Len())
+	}
+
+	rec = e.do(nil, "GET", "/g/unknownslug1", nil)
+	if rec.Code != http.StatusNotFound || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") ||
+		!strings.Contains(rec.Body.String(), "Gallery not found") {
+		t.Errorf("GET /g/unknownslug1: %d %q %s", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
+	}
+}

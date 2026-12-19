@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Me } from '../api/types'
+import ThemeControl from '../components/ThemeControl'
 import Dashboard from './Dashboard'
 
 const authErrors: Record<string, string> = {
@@ -32,20 +33,35 @@ export default function Home() {
     setState({ status: 'ready', me: null })
   }
 
+  const me = state.status === 'ready' ? state.me : null
+
   return (
-    <main>
-      <h1>Palla</h1>
-      {authError && <p role="alert">{authErrors[authError] ?? authErrors.sign_in_failed}</p>}
-      {state.status === 'loading' && <p>Loading…</p>}
-      {state.status === 'error' && <p role="alert">Couldn't reach the server.</p>}
-      {state.status === 'ready' && state.me === null && <a href="/auth/google">Sign in with Google</a>}
-      {state.status === 'ready' && state.me !== null && (
-        <>
-          <p>Signed in as {state.me.email}</p>
-          <button onClick={signOut}>Sign out</button>
-          <Dashboard />
-        </>
-      )}
-    </main>
+    <>
+      <header className="app-header">
+        <h1 className="wordmark">Palla</h1>
+        {me !== null && (
+          <>
+            <p className="app-header-user">Signed in as {me.email}</p>
+            <button className="text-button" onClick={signOut}>
+              Sign out
+            </button>
+          </>
+        )}
+        <ThemeControl />
+      </header>
+      <main className="page">
+        {authError && <p role="alert">{authErrors[authError] ?? authErrors.sign_in_failed}</p>}
+        {state.status === 'loading' && <p>Loading…</p>}
+        {state.status === 'error' && <p role="alert">Couldn't reach the server.</p>}
+        {state.status === 'ready' && me === null && (
+          <div className="sign-in">
+            <a className="sign-in-button" href="/auth/google">
+              Sign in with Google
+            </a>
+          </div>
+        )}
+        {me !== null && <Dashboard />}
+      </main>
+    </>
   )
 }

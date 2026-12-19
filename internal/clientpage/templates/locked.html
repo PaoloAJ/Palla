@@ -1,0 +1,15 @@
+{{define "content" -}}
+<header class="page-header">
+<div class="heading">
+<h1>{{.Title}}</h1>
+</div>
+</header>
+<main class="notice">
+<p>This gallery is protected.</p>
+<form class="unlock" method="post" action="/g/{{.Slug}}/unlock">
+<label for="password">Password</label>
+<input id="password" type="password" name="password" autocomplete="current-password" required>
+<button type="submit">View gallery</button>
+</form>
+</main>
+{{- end}}

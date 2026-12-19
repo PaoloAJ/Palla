@@ -32,13 +32,13 @@ export default function Dashboard() {
   }
 
   return (
-    <section>
+    <section className="dashboard">
       <h2>Galleries</h2>
-      <form onSubmit={create}>
+      <form className="create-form" onSubmit={create}>
         <label>
           Title <input value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>{' '}
-        <button type="submit" disabled={creating}>
+        <button type="submit" className="text-button" disabled={creating}>
           Create gallery
         </button>
       </form>
@@ -50,11 +50,19 @@ export default function Dashboard() {
       {loadFailed && <p role="alert">Couldn't load your galleries.</p>}
       {galleries !== null && galleries.length === 0 && <p>No galleries yet.</p>}
       {galleries !== null && galleries.length > 0 && (
-        <ul>
+        <ul className="covers">
           {galleries.map((g) => (
             <li key={g.id}>
               <Link to={`/galleries/${g.id}`}>
-                {g.title} ({g.photoCount})
+                {g.coverPhotoId ? (
+                  <img className="cover" src={`/img/${g.coverPhotoId}/s`} alt="" loading="lazy" />
+                ) : (
+                  <span className="cover cover-empty" />
+                )}
+                <span className="cover-title">{g.title}</span>
+                <span className="cover-count">
+                  {g.photoCount} {g.photoCount === 1 ? 'photo' : 'photos'}
+                </span>
               </Link>
             </li>
           ))}

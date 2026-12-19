@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"palla/internal/auth"
+	"palla/internal/clientpage"
 	"palla/internal/db"
 	"palla/internal/gallery"
 	"palla/internal/google"
@@ -21,6 +22,7 @@ type Deps struct {
 	SignIn    *google.SignIn
 	Web       fs.FS
 	Galleries *gallery.Service
+	Client    *clientpage.Pages
 }
 
 // New returns the root handler.
@@ -53,9 +55,18 @@ func New(d Deps) http.Handler {
 	api.PUT("/photos/:id/sizes/:size", d.putSize)
 	api.POST("/photos/:id/complete", d.completePhoto)
 
-	// Web-sized copies sit outside /api so <img> tags can use them; the session
-	// cookie still guards them.
-	engine.GET("/img/:photoId/:size", requireUser(d.Sessions), d.serveImg)
+	// Web-sized copies sit outside /api so <img> tags can use them. Owners see
+	// their own ready photos; anyone else, including a request with an invalid
+	// session, goes through the gallery visitor check. Every refusal is the
+	// same 404.
+	engine.GET("/img/:photoId/:size", optionalUser(d.Sessions), d.serveImg)
+
+	// Client gallery pages, rendered on the server.
+	if d.Client != nil {
+		page := func(c *gin.Context) { d.Client.Gallery(c.Writer, c.Request, c.Param("slug")) }
+		engine.GET("/g/:slug", page)
+		engine.HEAD("/g/:slug", page)
+	}
 
 	engine.NoMethod(func(c *gin.Context) {
 		abortJSON(c, http.StatusMethodNotAllowed, "method_not_allowed")

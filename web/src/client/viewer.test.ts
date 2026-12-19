@@ -1,0 +1,268 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { createViewer } from './viewer'
+
+const ids = ['aaa', 'bbb', 'ccc']
+let viewer: ReturnType<typeof createViewer> | undefined
+let back: ReturnType<typeof vi.spyOn>
+
+function makeGrid(): HTMLElement {
+  document.body.innerHTML =
+    '<ul class="grid" id="photos">' +
+    ids
+      .map(
+        (id, i) =>
+          `<li><a href="/img/${id}/l" data-photo="${id}" data-index="${i}"><img src="/img/${id}/s" alt="Photo ${i + 1} of 3"></a></li>`,
+      )
+      .join('') +
+    '<li class="grid-end" aria-hidden="true"></li></ul>'
+  return document.getElementById('photos') as HTMLElement
+}
+
+const create = (root = document.createElement('html')) => (viewer = createViewer(makeGrid(), root))
+const dialog = () => document.querySelector('.viewer') as HTMLElement
+const counter = () => dialog().textContent
+const photo = () => dialog().querySelector('img') as HTMLImageElement
+const button = (label: string) =>
+  [...dialog().querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement
+const tile = (i: number) => document.querySelectorAll<HTMLAnchorElement>('a[data-photo]')[i]
+const key = (k: string, shiftKey = false) =>
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey, bubbles: true, cancelable: true }))
+const pointer = (type: string, x: number, y: number, isPrimary = true) =>
+  dialog().dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, isPrimary, bubbles: true }))
+// Reports whether the viewer claimed the click, then cancels it so jsdom does
+// not try to follow the link.
+const click = (i: number, init: MouseEventInit = {}) => {
+  let claimed = false
+  const settle = (e: Event) => {
+    claimed = e.defaultPrevented
+    e.preventDefault()
+  }
+  window.addEventListener('click', settle, { once: true })
+  tile(i).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }))
+  return claimed
+}
+const clickTile = (i: number) => click(i)
+
+beforeEach(() => {
+  history.replaceState(null, '', '/g/abc')
+  // jsdom traverses history asynchronously; the viewer hides at once and
+  // only asks for the navigation, so record the call instead.
+  back = vi.spyOn(history, 'back').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  viewer?.close()
+  viewer = undefined
+  vi.restoreAllMocks()
+  document.body.innerHTML = ''
+})
+
+test('builds one hidden dialog', () => {
+  create()
+  expect(document.querySelectorAll('.viewer')).toHaveLength(1)
+  expect(dialog().hidden).toBe(true)
+  expect(dialog().getAttribute('role')).toBe('dialog')
+  expect(dialog().getAttribute('aria-modal')).toBe('true')
+  expect(dialog().getAttribute('aria-label')).toBe('Photo viewer')
+  expect(photo().getAttribute('sizes')).toBe('100vw')
+})
+
+test('clicking a tile opens the viewer on that photo', () => {
+  create()
+  const before = history.length
+  expect(clickTile(1)).toBe(true)
+  expect(dialog().hidden).toBe(false)
+  expect(photo().getAttribute('srcset')).toBe('/img/bbb/m 1600w, /img/bbb/l 2560w')
+  expect(photo().alt).toBe('Photo 2 of 3')
+  expect(counter()).toContain('2 / 3')
+  expect(location.hash).toBe('#p=bbb')
+  expect(history.length).toBe(before + 1)
+  expect(history.state).toEqual({ viewer: true })
+  expect(document.activeElement).toBe(button('Close'))
+})
+
+test('arrow keys move without wrapping and replace the history entry', () => {
+  create()
+  clickTile(1)
+  const length = history.length
+  key('ArrowRight')
+  expect(counter()).toContain('3 / 3')
+  expect(location.hash).toBe('#p=ccc')
+  expect(history.length).toBe(length)
+  expect(button('Next').disabled).toBe(true)
+  key('ArrowRight')
+  expect(counter()).toContain('3 / 3')
+  key('ArrowLeft')
+  key('ArrowLeft')
+  expect(counter()).toContain('1 / 3')
+  expect(button('Previous').disabled).toBe(true)
+  key('ArrowLeft')
+  expect(counter()).toContain('1 / 3')
+  expect(location.hash).toBe('#p=aaa')
+})
+
+test('buttons step through photos and focus leaves a button that becomes disabled', () => {
+  create()
+  clickTile(1)
+  button('Next').focus()
+  button('Next').click()
+  expect(counter()).toContain('3 / 3')
+  expect(document.activeElement).toBe(button('Close'))
+  button('Previous').click()
+  expect(counter()).toContain('2 / 3')
+})
+
+test('Escape closes, returns focus to the current tile and goes back in history', () => {
+  create()
+  clickTile(1)
+  key('ArrowRight')
+  key('Escape')
+  expect(dialog().hidden).toBe(true)
+  expect(document.activeElement).toBe(tile(2))
+  expect(back).toHaveBeenCalledTimes(1)
+})
+
+test('keys do nothing while closed', () => {
+  create()
+  const replace = vi.spyOn(history, 'replaceState')
+  key('ArrowRight')
+  key('Escape')
+  expect(dialog().hidden).toBe(true)
+  expect(replace).not.toHaveBeenCalled()
+  expect(back).not.toHaveBeenCalled()
+})
+
+test('Tab cycles within the enabled buttons', () => {
+  create()
+  clickTile(1)
+  key('Tab')
+  expect(document.activeElement).toBe(button('Previous'))
+  key('Tab')
+  expect(document.activeElement).toBe(button('Next'))
+  key('Tab')
+  expect(document.activeElement).toBe(button('Close'))
+  key('Tab', true)
+  expect(document.activeElement).toBe(button('Next'))
+  key('ArrowRight')
+  key('Tab')
+  expect(document.activeElement).toBe(button('Previous'))
+  key('Tab', true)
+  expect(document.activeElement).toBe(button('Close'))
+})
+
+test('reel view keeps tile taps in the gallery', () => {
+  const root = document.createElement('html')
+  root.dataset.view = 'reel'
+  create(root)
+  expect(clickTile(1)).toBe(true)
+  expect(dialog().hidden).toBe(true)
+  expect(location.hash).toBe('')
+})
+
+test('reel view lets modified clicks open the large image', () => {
+  const root = document.createElement('html')
+  root.dataset.view = 'reel'
+  create(root)
+  expect(click(1, { ctrlKey: true })).toBe(false)
+  expect(dialog().hidden).toBe(true)
+})
+
+test('modified clicks open the large image as usual', () => {
+  create()
+  expect(click(0, { metaKey: true })).toBe(false)
+  expect(dialog().hidden).toBe(true)
+})
+
+test('a deep link opens its photo without pushing history', () => {
+  history.replaceState(null, '', '/g/abc#p=aaa')
+  const length = history.length
+  create()
+  expect(dialog().hidden).toBe(false)
+  expect(counter()).toContain('1 / 3')
+  expect(history.length).toBe(length)
+  key('Escape')
+  expect(dialog().hidden).toBe(true)
+  expect(back).not.toHaveBeenCalled()
+  expect(location.hash).toBe('')
+  expect(location.pathname).toBe('/g/abc')
+})
+
+test('an unknown deep link is ignored', () => {
+  history.replaceState(null, '', '/g/abc#p=nope')
+  expect(() => create()).not.toThrow()
+  expect(dialog().hidden).toBe(true)
+  expect(location.hash).toBe('#p=nope')
+})
+
+test('a malformed deep link is ignored', () => {
+  history.replaceState(null, '', '/g/abc#p=%E0%A4%A')
+  expect(() => create()).not.toThrow()
+  expect(dialog().hidden).toBe(true)
+})
+
+test('popstate without a photo hash closes without touching history', () => {
+  create()
+  clickTile(0)
+  const replace = vi.spyOn(history, 'replaceState')
+  history.pushState(null, '', '/g/abc')
+  window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+  expect(dialog().hidden).toBe(true)
+  expect(replace).not.toHaveBeenCalled()
+  expect(back).not.toHaveBeenCalled()
+})
+
+test('swipes move between photos and a downward swipe closes', () => {
+  create()
+  clickTile(1)
+  pointer('pointerdown', 300, 200)
+  pointer('pointerup', 200, 210)
+  expect(counter()).toContain('3 / 3')
+  pointer('pointerdown', 200, 200)
+  pointer('pointerup', 300, 190)
+  expect(counter()).toContain('2 / 3')
+  pointer('pointerdown', 200, 200)
+  pointer('pointerup', 230, 240)
+  expect(counter()).toContain('2 / 3')
+  expect(dialog().hidden).toBe(false)
+  pointer('pointerdown', 200, 200)
+  pointer('pointerup', 210, 300)
+  expect(dialog().hidden).toBe(true)
+})
+
+test('a second finger cannot swipe or close', () => {
+  create()
+  clickTile(1)
+  pointer('pointerdown', 300, 200)
+  pointer('pointerdown', 400, 200, false)
+  pointer('pointerup', 500, 210, false)
+  pointer('pointerup', 200, 200)
+  expect(counter()).toContain('2 / 3')
+  pointer('pointerdown', 300, 200)
+  pointer('pointercancel', 300, 200)
+  pointer('pointerup', 200, 200)
+  expect(counter()).toContain('2 / 3')
+  pointer('pointerdown', 200, 200, false)
+  pointer('pointerup', 210, 300, false)
+  expect(dialog().hidden).toBe(false)
+})
+
+test('prefetches the neighbours of the shown photo', () => {
+  create()
+  const made: HTMLImageElement[] = []
+  const Real = window.Image
+  vi.spyOn(window, 'Image').mockImplementation(function () {
+    const img = new Real()
+    made.push(img)
+    return img
+  })
+  viewer!.open(1)
+  expect(made).toHaveLength(2)
+  expect(made.map((i) => i.getAttribute('srcset'))).toEqual([
+    '/img/aaa/m 1600w, /img/aaa/l 2560w',
+    '/img/ccc/m 1600w, /img/ccc/l 2560w',
+  ])
+  expect(made[0].getAttribute('sizes')).toBe('100vw')
+  made.length = 0
+  viewer!.next()
+  expect(made).toHaveLength(1)
+})
