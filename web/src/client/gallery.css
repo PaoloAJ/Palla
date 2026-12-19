@@ -77,11 +77,14 @@ body {
   font-size: 0.875rem;
 }
 
+:root[data-view='reel'] {
+  scroll-snap-type: y mandatory;
+}
+
 :root[data-view='reel'] .grid {
   flex-direction: column;
   flex-wrap: nowrap;
   gap: 0;
-  scroll-snap-type: y mandatory;
 }
 
 :root[data-view='reel'] .grid > li {
