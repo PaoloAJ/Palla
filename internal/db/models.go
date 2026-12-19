@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Gallery struct {
@@ -20,7 +19,7 @@ type Gallery struct {
 	PasswordHash  *string
 	Downloads     bool
 	ExpiresAt     *time.Time
-	CoverPhotoID  pgtype.UUID
+	CoverPhotoID  *uuid.UUID
 	CreatedAt     time.Time
 }
 

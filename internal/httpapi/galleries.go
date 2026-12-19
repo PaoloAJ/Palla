@@ -25,6 +25,8 @@ type galleryJSON struct {
 	Title      string    `json:"title"`
 	CreatedAt  time.Time `json:"createdAt"`
 	PhotoCount int64     `json:"photoCount"`
+	// CoverPhotoID is always present; null when the gallery has no ready photo.
+	CoverPhotoID *string `json:"coverPhotoId"`
 }
 
 type photoJSON struct {
@@ -36,8 +38,13 @@ type photoJSON struct {
 	Position int32      `json:"position"`
 }
 
-func toGallery(g db.Gallery, photoCount int64) galleryJSON {
-	return galleryJSON{ID: g.ID.String(), Slug: g.Slug, Title: g.Title, CreatedAt: g.CreatedAt, PhotoCount: photoCount}
+func toGallery(g db.Gallery, photoCount int64, cover *uuid.UUID) galleryJSON {
+	out := galleryJSON{ID: g.ID.String(), Slug: g.Slug, Title: g.Title, CreatedAt: g.CreatedAt, PhotoCount: photoCount}
+	if cover != nil {
+		id := cover.String()
+		out.CoverPhotoID = &id
+	}
+	return out
 }
 
 func toPhoto(p db.Photo) photoJSON {
@@ -99,7 +106,7 @@ func (d Deps) listGalleries(c *gin.Context) {
 	out := make([]galleryJSON, 0, len(rows))
 	for _, r := range rows {
 		g := db.Gallery{ID: r.ID, Slug: r.Slug, Title: r.Title, CreatedAt: r.CreatedAt}
-		out = append(out, toGallery(g, r.PhotoCount))
+		out = append(out, toGallery(g, r.PhotoCount, r.CoverID))
 	}
 	c.JSON(http.StatusOK, gin.H{"galleries": out})
 }
@@ -117,7 +124,7 @@ func (d Deps) createGallery(c *gin.Context) {
 		driveError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, toGallery(g, 0))
+	c.JSON(http.StatusCreated, toGallery(g, 0, nil))
 }
 
 func (d Deps) getGallery(c *gin.Context) {
@@ -134,7 +141,7 @@ func (d Deps) getGallery(c *gin.Context) {
 	for _, p := range photos {
 		out = append(out, toPhoto(p))
 	}
-	c.JSON(http.StatusOK, gin.H{"gallery": toGallery(g, int64(len(photos))), "photos": out})
+	c.JSON(http.StatusOK, gin.H{"gallery": toGallery(g, int64(len(photos)), nil), "photos": out})
 }
 
 func (d Deps) registerPhoto(c *gin.Context) {

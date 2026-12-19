@@ -99,11 +99,12 @@ func decode(t *testing.T, rec *httptest.ResponseRecorder, v any) {
 }
 
 type gotGallery struct {
-	ID         string `json:"id"`
-	Slug       string `json:"slug"`
-	Title      string `json:"title"`
-	CreatedAt  string `json:"createdAt"`
-	PhotoCount int    `json:"photoCount"`
+	ID           string  `json:"id"`
+	Slug         string  `json:"slug"`
+	Title        string  `json:"title"`
+	CreatedAt    string  `json:"createdAt"`
+	PhotoCount   int     `json:"photoCount"`
+	CoverPhotoID *string `json:"coverPhotoId"`
 }
 
 const registerBody = `{"filename":"a.jpg","mime":"image/jpeg","bytes":1000,"width":400,"height":300}`
@@ -162,6 +163,9 @@ func TestGalleryFlowOverHTTP(t *testing.T) {
 	decode(t, rec, &list)
 	if len(list.Galleries) != 1 || list.Galleries[0].ID != g.ID || list.Galleries[0].PhotoCount != 0 {
 		t.Fatalf("list = %s", rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), `"coverPhotoId":null`) {
+		t.Errorf("list before upload = %s, want coverPhotoId null", rec.Body)
 	}
 
 	rec = e.do(e.owner, "POST", "/api/galleries/"+g.ID+"/photos",
@@ -250,6 +254,9 @@ func TestGalleryFlowOverHTTP(t *testing.T) {
 	decode(t, rec, &list)
 	if list.Galleries[0].PhotoCount != 1 {
 		t.Errorf("photoCount = %d, want 1", list.Galleries[0].PhotoCount)
+	}
+	if c := list.Galleries[0].CoverPhotoID; c == nil || *c != reg.PhotoID {
+		t.Errorf("coverPhotoId = %v, want %s", c, reg.PhotoID)
 	}
 }
 

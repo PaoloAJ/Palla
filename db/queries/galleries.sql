@@ -6,8 +6,15 @@ RETURNING *;
 -- name: ListGalleries :many
 SELECT g.*, (
     SELECT count(*) FROM photos p WHERE p.gallery_id = g.id AND p.status = 'ready'
-)::bigint AS photo_count
+)::bigint AS photo_count,
+cv.id AS cover_id
 FROM galleries g
+LEFT JOIN photos cv ON cv.id = (
+    SELECT p.id FROM photos p
+    WHERE p.gallery_id = g.id AND p.status = 'ready'
+    ORDER BY COALESCE(p.id = g.cover_photo_id, false) DESC, p.position, p.created_at
+    LIMIT 1
+)
 WHERE g.owner_id = $1
 ORDER BY g.created_at DESC, g.id;
 

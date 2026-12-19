@@ -25,8 +25,8 @@ describe('Dashboard', () => {
       vi.fn(async () =>
         json({
           galleries: [
-            { id: 'g1', slug: 'a', title: 'Smith wedding', createdAt: '2026-01-01T00:00:00Z', photoCount: 12 },
-            { id: 'g2', slug: 'b', title: 'Portraits', createdAt: '2026-01-02T00:00:00Z', photoCount: 0 },
+            { id: 'g1', slug: 'a', title: 'Smith wedding', createdAt: '2026-01-01T00:00:00Z', photoCount: 12, coverPhotoId: 'p1' },
+            { id: 'g2', slug: 'b', title: 'Portraits', createdAt: '2026-01-02T00:00:00Z', photoCount: 0, coverPhotoId: null },
           ],
         }),
       ),
@@ -38,6 +38,30 @@ describe('Dashboard', () => {
     expect(screen.getByRole('link', { name: /Portraits/ })).toHaveAttribute('href', '/galleries/g2')
   })
 
+  it('shows each cover, or an empty block, and singular counts', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          galleries: [
+            { id: 'g1', slug: 'a', title: 'Smith wedding', createdAt: '2026-01-01T00:00:00Z', photoCount: 12, coverPhotoId: 'p1' },
+            { id: 'g2', slug: 'b', title: 'Portraits', createdAt: '2026-01-02T00:00:00Z', photoCount: 0, coverPhotoId: null },
+            { id: 'g3', slug: 'c', title: 'Solo', createdAt: '2026-01-03T00:00:00Z', photoCount: 1, coverPhotoId: 'p3' },
+          ],
+        }),
+      ),
+    )
+    renderDashboard()
+    const smith = await screen.findByRole('link', { name: /Smith wedding/ })
+    expect(smith.querySelector('img')).toHaveAttribute('src', '/img/p1/s')
+    expect(smith).toHaveTextContent('12 photos')
+    const portraits = screen.getByRole('link', { name: /Portraits/ })
+    expect(portraits.querySelector('img')).toBeNull()
+    expect(portraits.querySelector('.cover-empty')).not.toBeNull()
+    expect(screen.getByRole('link', { name: /Solo/ })).toHaveTextContent('1 photo')
+    expect(screen.getByRole('link', { name: /Solo/ })).not.toHaveTextContent('1 photos')
+  })
+
   it('says so when there are no galleries', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ galleries: [] })))
     renderDashboard()
@@ -47,7 +71,7 @@ describe('Dashboard', () => {
   it('creates a gallery and opens it', async () => {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
       init?.method === 'POST'
-        ? json({ id: 'new1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: 0 }, 201)
+        ? json({ id: 'new1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: 0, coverPhotoId: null }, 201)
         : json({ galleries: [] }),
     )
     vi.stubGlobal('fetch', fetchMock)
