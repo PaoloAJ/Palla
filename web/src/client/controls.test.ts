@@ -72,3 +72,38 @@ test('mountControls does nothing on pages without #controls', () => {
   expect(() => mountControls(doc)).not.toThrow()
   expect(doc.querySelector('button')).toBeNull()
 })
+
+const GRID_SIZES = '(min-width: 640px) 300px, 180px'
+function photoRoot(view?: 'reel'): { root: HTMLElement; imgs: () => HTMLImageElement[] } {
+  const root = document.createElement('html')
+  if (view) root.dataset.view = view
+  root.innerHTML =
+    '<body><ul id="photos">' +
+    [1, 2]
+      .map(() => `<li><a><img sizes="${GRID_SIZES}" data-sizes="${GRID_SIZES}"></a></li>`)
+      .join('') +
+    '</ul></body>'
+  return { root, imgs: () => [...root.querySelectorAll<HTMLImageElement>('#photos img')] }
+}
+
+test('a page that starts as a reel loads full-width images', () => {
+  const { root, imgs } = photoRoot('reel')
+  mountViewControl(document.createElement('div'), root, memoryStorage())
+  expect(imgs().map((i) => i.getAttribute('sizes'))).toEqual(['100vw', '100vw'])
+})
+
+test('a page that starts as a grid keeps the grid sizes', () => {
+  const { root, imgs } = photoRoot()
+  mountViewControl(document.createElement('div'), root, memoryStorage())
+  expect(imgs().map((i) => i.getAttribute('sizes'))).toEqual([GRID_SIZES, GRID_SIZES])
+})
+
+test('switching views swaps image sizes', () => {
+  const { root, imgs } = photoRoot()
+  const c = document.createElement('div')
+  mountViewControl(c, root, memoryStorage())
+  button(c, 'Reel').click()
+  expect(imgs().map((i) => i.getAttribute('sizes'))).toEqual(['100vw', '100vw'])
+  button(c, 'Grid').click()
+  expect(imgs().map((i) => i.getAttribute('sizes'))).toEqual([GRID_SIZES, GRID_SIZES])
+})

@@ -150,11 +150,20 @@ test('Tab cycles within the enabled buttons', () => {
   expect(document.activeElement).toBe(button('Close'))
 })
 
-test('reel view leaves tile clicks alone', () => {
+test('reel view keeps tile taps in the gallery', () => {
   const root = document.createElement('html')
   root.dataset.view = 'reel'
   create(root)
-  expect(clickTile(1)).toBe(false)
+  expect(clickTile(1)).toBe(true)
+  expect(dialog().hidden).toBe(true)
+  expect(location.hash).toBe('')
+})
+
+test('reel view lets modified clicks open the large image', () => {
+  const root = document.createElement('html')
+  root.dataset.view = 'reel'
+  create(root)
+  expect(click(1, { ctrlKey: true })).toBe(false)
   expect(dialog().hidden).toBe(true)
 })
 

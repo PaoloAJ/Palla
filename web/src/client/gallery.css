@@ -95,7 +95,10 @@ body {
 
 :root[data-view='reel'] .grid > li {
   flex: none;
-  width: 100%;
+  /* Each photo fits one screen: a portrait narrows to its ratio and centres. */
+  width: min(100%, calc(100svh * var(--r)));
+  max-height: 100svh;
+  margin-inline: auto;
   aspect-ratio: var(--r);
   scroll-snap-align: start;
 }
@@ -106,6 +109,11 @@ body {
 
 :root[data-view='reel'] .grid > li.grid-end {
   display: none;
+}
+
+/* Lets the last snap reach the footer below the final photo. */
+:root[data-view='reel'] .page-footer {
+  scroll-snap-align: end;
 }
 
 /* Fades come from transitions and an animation, which the reduced-motion

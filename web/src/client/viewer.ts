@@ -1,5 +1,5 @@
-// Full-screen viewer for the client gallery grid. Without JavaScript, or in
-// reel view, tile links open the large image directly.
+// Full-screen viewer for the client gallery grid. Without JavaScript, tile
+// links open the large image directly; in reel view a tap does nothing.
 
 const srcset = (id: string) => `/img/${id}/m 1600w, /img/${id}/l 2560w`
 
@@ -127,12 +127,12 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   }
 
   grid.addEventListener('click', (e) => {
-    if (root.dataset.view === 'reel' || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     const link = (e.target as Element).closest<HTMLAnchorElement>('a[data-photo]')
     const i = link ? links.indexOf(link) : -1
     if (i === -1) return
     e.preventDefault()
-    open(i)
+    if (root.dataset.view !== 'reel') open(i)
   })
 
   el.addEventListener('pointerdown', (e) => {

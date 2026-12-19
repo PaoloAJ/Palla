@@ -121,13 +121,21 @@ func (p *Pages) open(data *page, view gallery.PublicView) {
 			Index:    i,
 			Alt:      "Photo " + strconv.Itoa(i+1) + " of " + strconv.Itoa(n),
 			Style:    template.CSS("--r:" + strconv.FormatFloat(ratio, 'f', 4, 64)),
-			Sizes:    "(min-width: 640px) " + strconv.Itoa(int(math.Round(ratio*200))) + "px, 100vw",
+			Sizes:    gridSizes(ratio),
 			Width:    ph.Width,
 			Height:   ph.Height,
 			Eager:    i < 8,
 			Priority: i < 2,
 		}
 	}
+}
+
+// gridSizes is the image width a grid tile shows at: rows are 200px tall from
+// 640px up and 120px below. The reel swaps in 100vw from script and restores
+// this from data-sizes.
+func gridSizes(ratio float64) string {
+	px := func(row float64) string { return strconv.Itoa(int(math.Round(ratio*row))) + "px" }
+	return "(min-width: 640px) " + px(200) + ", " + px(120)
 }
 
 // render executes the page into a buffer first so a template error becomes a

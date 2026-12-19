@@ -48,11 +48,22 @@ export function mountThemeControl(container: HTMLElement, root: HTMLElement = do
   )
 }
 
+// A reel shows each photo at full width, so its images ask for 100vw; the
+// grid's sizes come from the server in data-sizes.
+function applySizes(root: HTMLElement): void {
+  const reel = root.dataset.view === 'reel'
+  for (const img of root.querySelectorAll<HTMLImageElement>('#photos img[data-sizes]')) {
+    img.sizes = reel ? '100vw' : (img.dataset.sizes as string)
+  }
+}
+
 export function mountViewControl(
   container: HTMLElement,
   root: HTMLElement = document.documentElement,
   storage?: Pick<Storage, 'getItem' | 'setItem'>,
 ): void {
+  // The head script may already have made the page a reel.
+  applySizes(root)
   mountToggle(
     container,
     [
@@ -63,6 +74,7 @@ export function mountViewControl(
     (v) => {
       if (v === 'reel') root.dataset.view = 'reel'
       else delete root.dataset.view
+      applySizes(root)
       try {
         ;(storage ?? sessionStorage).setItem(VIEW_KEY, v)
       } catch {
