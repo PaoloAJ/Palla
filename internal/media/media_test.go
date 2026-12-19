@@ -132,3 +132,30 @@ func TestHasAll(t *testing.T) {
 		t.Fatalf("all: %v %v", ok, err)
 	}
 }
+
+// Copies are readable by the palla user and its group only (files 0640,
+// directories 0750), not by other accounts on the server.
+func TestWritePermissions(t *testing.T) {
+	s := &Store{Dir: t.TempDir()}
+	g, p := uuid.New(), uuid.New()
+	if err := s.Write(g, p, Small, bytes.NewReader([]byte{0xFF, 0xD8, 0xFF, 1})); err != nil {
+		t.Fatal(err)
+	}
+	path := s.Path(g, p, Small)
+	for name, tc := range map[string]struct {
+		path string
+		want os.FileMode
+	}{
+		"file":        {path, 0o640},
+		"photo dir":   {filepath.Dir(path), 0o750},
+		"gallery dir": {filepath.Dir(filepath.Dir(path)), 0o750},
+	} {
+		info, err := os.Stat(tc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != tc.want {
+			t.Errorf("%s mode = %o, want %o", name, got, tc.want)
+		}
+	}
+}

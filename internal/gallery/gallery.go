@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -62,6 +63,9 @@ func (s *Service) Create(ctx context.Context, ownerID uuid.UUID, title string) (
 	if n := utf8.RuneCountInString(title); n < 1 || n > maxTitleRunes {
 		return db.Gallery{}, fmt.Errorf("%w: title must be 1-%d characters", ErrInvalid, maxTitleRunes)
 	}
+	if hasControl(title) {
+		return db.Gallery{}, fmt.Errorf("%w: title has control characters", ErrInvalid)
+	}
 	token, err := s.Tokens.Access(ctx, ownerID)
 	if err != nil {
 		return db.Gallery{}, err
@@ -102,6 +106,13 @@ func (s *Service) Get(ctx context.Context, ownerID, galleryID uuid.UUID) (db.Gal
 		return db.Gallery{}, nil, err
 	}
 	return g, photos, nil
+}
+
+// hasControl reports whether s contains control characters (newlines, tabs,
+// NUL). They never belong in a typed title, and Postgres rejects NUL, so they
+// are refused before anything is created in Drive.
+func hasControl(s string) bool {
+	return strings.ContainsFunc(s, unicode.IsControl)
 }
 
 // mapDriveErr turns a rejected token into ErrReconnect; other errors pass through.

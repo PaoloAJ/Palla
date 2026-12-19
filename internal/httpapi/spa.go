@@ -25,7 +25,7 @@ func spa(web fs.FS) gin.HandlerFunc {
 			return
 		}
 		for _, p := range serverPrefixes {
-			if strings.HasPrefix(r.URL.Path, p) {
+			if strings.HasPrefix(r.URL.Path, p) || r.URL.Path == strings.TrimSuffix(p, "/") {
 				abortJSON(c, http.StatusNotFound, "not_found")
 				return
 			}
@@ -40,8 +40,19 @@ func spa(web fs.FS) gin.HandlerFunc {
 				if strings.HasPrefix(name, "assets/") {
 					// Vite puts a content hash in every file name under assets/.
 					c.Header("Cache-Control", "public, max-age=31536000, immutable")
+				} else {
+					c.Header("Cache-Control", "no-cache")
 				}
 				http.ServeFileFS(c.Writer, r, web, name) // sets its own status
+				return
+			}
+			// A missing file must 404. index.html in place of an old build's
+			// hashed asset (asked for by a tab opened before a deploy) would be
+			// refused as a script and leave a blank page; in place of
+			// favicon.ico or robots.txt it is simply wrong. App routes never
+			// end in a file extension, so those still get index.html.
+			if strings.HasPrefix(name, "assets/") || path.Ext(name) != "" {
+				abortJSON(c, http.StatusNotFound, "not_found")
 				return
 			}
 		}

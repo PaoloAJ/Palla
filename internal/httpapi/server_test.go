@@ -21,3 +21,13 @@ func TestHealthz(t *testing.T) {
 		t.Errorf("Content-Type = %q", ct)
 	}
 }
+
+// Uptime monitors often probe with HEAD; it must not look like an outage.
+func TestHealthzHead(t *testing.T) {
+	h := New(Deps{})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("HEAD", "/healthz", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("HEAD /healthz: status = %d, want 200", rec.Code)
+	}
+}

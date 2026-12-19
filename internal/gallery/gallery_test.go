@@ -100,7 +100,9 @@ func TestCreateRecreatesTrashedRoot(t *testing.T) {
 func TestCreateValidatesTitle(t *testing.T) {
 	f := newFixture(t, "root-1", false)
 	before := len(f.drive.Folders)
-	for _, title := range []string{"   ", strings.Repeat("é", 101)} {
+	// Control characters never belong in a title, and Postgres rejects NUL
+	// outright: catching them here keeps an orphan folder out of Drive.
+	for _, title := range []string{"   ", strings.Repeat("é", 101), "Wed\x00ding", "Smith\nwedding", "Tab\there"} {
 		if _, err := f.svc.Create(context.Background(), f.owner.ID, title); !errors.Is(err, gallery.ErrInvalid) {
 			t.Errorf("title %q: err = %v, want ErrInvalid", title, err)
 		}
@@ -110,6 +112,9 @@ func TestCreateValidatesTitle(t *testing.T) {
 	}
 	if _, err := f.svc.Create(context.Background(), f.owner.ID, strings.Repeat("é", 100)); err != nil {
 		t.Errorf("100 runes should be valid: %v", err)
+	}
+	if _, err := f.svc.Create(context.Background(), f.owner.ID, "Café 🎉 / Été"); err != nil {
+		t.Errorf("accents, emoji and slashes should be valid: %v", err)
 	}
 }
 

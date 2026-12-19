@@ -94,4 +94,21 @@ describe('Home', () => {
     await screen.findByText('Signed in as photo@example.com')
     expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Dark' })).toBeInTheDocument()
   })
+
+  it('stays signed in and says so when sign-out fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url === '/api/me'
+          ? new Response(JSON.stringify({ id: 'u1', email: 'photo@example.com', name: 'Photo' }), { status: 200 })
+          : url === '/api/galleries'
+            ? new Response(JSON.stringify({ galleries: [] }), { status: 200 })
+            : new Response(null, { status: 500 }),
+      ),
+    )
+    renderAt('/')
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByText("Couldn't sign out. Please try again.")).toBeInTheDocument()
+    expect(screen.getByText('Signed in as photo@example.com')).toBeInTheDocument()
+  })
 })

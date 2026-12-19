@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -102,7 +103,8 @@ func TestRegisterRejects(t *testing.T) {
 		{"zero width", func(in *gallery.PhotoInput) { in.Width = 0 }, gallery.ErrInvalid},
 		{"huge height", func(in *gallery.PhotoInput) { in.Height = 100001 }, gallery.ErrInvalid},
 		{"empty name", func(in *gallery.PhotoInput) { in.Filename = "" }, gallery.ErrInvalid},
-		{"long name", func(in *gallery.PhotoInput) { in.Filename = string(make([]byte, 256)) }, gallery.ErrInvalid},
+		{"long name", func(in *gallery.PhotoInput) { in.Filename = strings.Repeat("a", 256) }, gallery.ErrInvalid},
+		{"NUL in name", func(in *gallery.PhotoInput) { in.Filename = "a\x00.jpg" }, gallery.ErrInvalid},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -117,6 +119,20 @@ func TestRegisterRejects(t *testing.T) {
 				t.Error("session or row created")
 			}
 		})
+	}
+}
+
+// macOS and Linux allow newlines and tabs in filenames; such a file still
+// uploads under its own name.
+func TestRegisterAcceptsOddButLegalFilenames(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	g := newGallery(t, f)
+	for _, name := range []string{"line\nbreak.jpg", "tab\there.jpg", "café 🎉.jpg"} {
+		in := validInput()
+		in.Filename = name
+		if _, _, err := f.svc.RegisterPhoto(context.Background(), f.owner.ID, g.ID, in, "o"); err != nil {
+			t.Errorf("%q: %v", name, err)
+		}
 	}
 }
 

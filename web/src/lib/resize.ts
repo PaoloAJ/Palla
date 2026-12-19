@@ -5,7 +5,8 @@ export const SIZES: Record<SizeName, number> = { s: 400, m: 1600, l: 2560 }
 
 export function fitWithin(w: number, h: number, longEdge: number): { width: number; height: number } {
   const scale = Math.min(1, longEdge / Math.max(w, h))
-  return { width: Math.round(w * scale), height: Math.round(h * scale) }
+  // A zero edge can't be drawn or encoded; keep at least 1px.
+  return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) }
 }
 
 async function readTakenAt(file: File): Promise<string | null> {

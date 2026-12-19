@@ -19,6 +19,7 @@ type State = { status: 'loading' } | { status: 'ready'; me: Me | null } | { stat
 export default function Home() {
   const [params] = useSearchParams()
   const [state, setState] = useState<State>({ status: 'loading' })
+  const [signOutFailed, setSignOutFailed] = useState(false)
   const authError = params.get('auth_error')
 
   useEffect(() => {
@@ -29,7 +30,13 @@ export default function Home() {
   }, [])
 
   async function signOut() {
-    await api.logout()
+    try {
+      await api.logout()
+    } catch {
+      setSignOutFailed(true)
+      return
+    }
+    setSignOutFailed(false)
     setState({ status: 'ready', me: null })
   }
 
@@ -51,6 +58,7 @@ export default function Home() {
       </header>
       <main className="page">
         {authError && <p role="alert">{authErrors[authError] ?? authErrors.sign_in_failed}</p>}
+        {signOutFailed && <p role="alert">Couldn't sign out. Please try again.</p>}
         {state.status === 'loading' && <p>Loading…</p>}
         {state.status === 'error' && <p role="alert">Couldn't reach the server.</p>}
         {state.status === 'ready' && me === null && (
