@@ -10,6 +10,12 @@ import (
 	"github.com/google/uuid"
 )
 
+type Favorite struct {
+	VisitorID uuid.UUID
+	PhotoID   uuid.UUID
+	CreatedAt time.Time
+}
+
 type Gallery struct {
 	ID            uuid.UUID
 	OwnerID       uuid.UUID
@@ -21,6 +27,13 @@ type Gallery struct {
 	ExpiresAt     *time.Time
 	CoverPhotoID  *uuid.UUID
 	CreatedAt     time.Time
+}
+
+type GalleryVisitor struct {
+	ID        uuid.UUID
+	GalleryID uuid.UUID
+	Email     string
+	CreatedAt time.Time
 }
 
 type GoogleCredential struct {

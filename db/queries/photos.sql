@@ -27,3 +27,23 @@ SELECT p.id, p.gallery_id, p.status, g.expires_at, g.password_hash
 FROM photos p
 JOIN galleries g ON g.id = p.gallery_id
 WHERE p.id = $1;
+
+-- name: GetReadyPhotoInGallery :one
+SELECT * FROM photos WHERE id = $1 AND gallery_id = $2 AND status = 'ready';
+
+-- name: ListOwnerPhotos :many
+SELECT * FROM photos
+WHERE gallery_id = $1 AND status IN ('ready', 'missing')
+ORDER BY position, created_at;
+
+-- name: MarkPhotoMissing :exec
+UPDATE photos SET status = 'missing' WHERE id = $1;
+
+-- name: GetDownloadPhoto :one
+SELECT p.*, g.owner_id, g.slug, g.downloads, g.expires_at, g.password_hash
+FROM photos p
+JOIN galleries g ON g.id = p.gallery_id
+WHERE p.id = $1;
+
+-- name: DeletePhoto :exec
+DELETE FROM photos WHERE id = $1;
