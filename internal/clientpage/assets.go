@@ -14,11 +14,12 @@ const clientEntry = "src/client/main.ts"
 var preloadFonts = []string{"instrument-serif-latin-400-italic", "instrument-sans-latin-400-normal"}
 
 // Assets are the URLs of the built client script, its stylesheets and the
-// fonts worth preloading. Dev means the web app isn't built and the Vite dev
+// shared chunks it imports (to modulepreload), and the fonts worth preloading. Dev means the web app isn't built and the Vite dev
 // server answers the script requests instead.
 type Assets struct {
 	Dev     bool
 	Script  string
+	Modules []string
 	Styles  []string
 	Preload []string
 }
@@ -41,9 +42,10 @@ func LoadAssets(web fs.FS) (Assets, error) {
 		return Assets{}, fmt.Errorf("read manifest: %w", err)
 	}
 	var manifest map[string]struct {
-		File   string   `json:"file"`
-		CSS    []string `json:"css"`
-		Assets []string `json:"assets"`
+		File    string   `json:"file"`
+		CSS     []string `json:"css"`
+		Imports []string `json:"imports"`
+		Assets  []string `json:"assets"`
 	}
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		return Assets{}, fmt.Errorf("parse manifest: %w", err)
@@ -53,8 +55,38 @@ func LoadAssets(web fs.FS) (Assets, error) {
 		return Assets{}, fmt.Errorf("manifest has no %s entry", clientEntry)
 	}
 	a := Assets{Script: "/" + entry.File}
-	for _, css := range entry.CSS {
-		a.Styles = append(a.Styles, "/"+css)
+	seen := map[string]bool{clientEntry: true}
+	styles := map[string]bool{}
+	addStyles := func(css []string) {
+		for _, c := range css {
+			if !styles[c] {
+				styles[c] = true
+				a.Styles = append(a.Styles, "/"+c)
+			}
+		}
+	}
+	addStyles(entry.CSS)
+	var walk func(imports []string) error
+	walk = func(imports []string) error {
+		for _, key := range imports {
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			chunk, ok := manifest[key]
+			if !ok || chunk.File == "" {
+				return fmt.Errorf("manifest has no chunk %s", key)
+			}
+			a.Modules = append(a.Modules, "/"+chunk.File)
+			addStyles(chunk.CSS)
+			if err := walk(chunk.Imports); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := walk(entry.Imports); err != nil {
+		return Assets{}, err
 	}
 	for _, f := range entry.Assets {
 		if !strings.HasSuffix(f, ".woff2") {

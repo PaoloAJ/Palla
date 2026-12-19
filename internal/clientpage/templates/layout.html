@@ -25,6 +25,9 @@
 {{- range .Assets.Styles}}
 <link rel="stylesheet" href="{{.}}">
 {{- end}}
+{{- range .Assets.Modules}}
+<link rel="modulepreload" href="{{.}}">
+{{- end}}
 {{- with .Assets.Script}}
 <script type="module" src="{{.}}"></script>
 {{- end}}

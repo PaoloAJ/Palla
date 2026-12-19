@@ -70,3 +70,34 @@ func TestLoadAssetsManifestWithoutEntry(t *testing.T) {
 		t.Error("LoadAssets without the client entry: err = nil")
 	}
 }
+
+func TestLoadAssetsWalksImportedChunks(t *testing.T) {
+	web := fstest.MapFS{
+		"index.html": {Data: []byte("<title>Palla</title>")},
+		".vite/manifest.json": {Data: []byte(`{
+  "src/client/main.ts": {"file": "assets/gallery-2.js", "isEntry": true, "css": ["assets/gallery-2.css"], "imports": ["_a.js", "_b.js"]},
+  "_a.js": {"file": "assets/a-3.js", "imports": ["_b.js"]},
+  "_b.js": {"file": "assets/b-4.js", "css": ["assets/b-4.css", "assets/gallery-2.css"]}
+}`)},
+	}
+	got, err := LoadAssets(web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/assets/a-3.js", "/assets/b-4.js"}; !reflect.DeepEqual(got.Modules, want) {
+		t.Errorf("Modules = %v, want %v", got.Modules, want)
+	}
+	if want := []string{"/assets/gallery-2.css", "/assets/b-4.css"}; !reflect.DeepEqual(got.Styles, want) {
+		t.Errorf("Styles = %v, want %v", got.Styles, want)
+	}
+}
+
+func TestLoadAssetsMissingImportedChunk(t *testing.T) {
+	web := fstest.MapFS{
+		"index.html":          {Data: []byte("<title>Palla</title>")},
+		".vite/manifest.json": {Data: []byte(`{"src/client/main.ts": {"file": "assets/g.js", "imports": ["_gone.js"]}}`)},
+	}
+	if _, err := LoadAssets(web); err == nil {
+		t.Error("LoadAssets with a dangling import: err = nil")
+	}
+}
