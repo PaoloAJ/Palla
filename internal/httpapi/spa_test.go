@@ -136,3 +136,54 @@ func TestSPATraversal(t *testing.T) {
 		}
 	}
 }
+
+// The server's own prefixes without a trailing slash are still the server's:
+// GET /api must not answer with the web app.
+func TestServerPrefixRootsAre404(t *testing.T) {
+	h := New(Deps{Web: fstest.MapFS{"index.html": {Data: []byte("<title>Palla</title>")}}})
+	for _, path := range []string{"/api", "/auth", "/img", "/dl"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != http.StatusNotFound || strings.TrimSpace(rec.Body.String()) != `{"error":"not_found"}` {
+			t.Errorf("GET %s: %d %q, want 404 not_found", path, rec.Code, rec.Body.String())
+		}
+	}
+	// Paths that merely start with the same letters are app routes.
+	for _, path := range []string{"/apiary", "/authors", "/images", "/dlx"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<title>") {
+			t.Errorf("GET %s: %d, want index.html", path, rec.Code)
+		}
+	}
+}
+
+// Browsers and crawlers ask for files the app doesn't have (favicon.ico,
+// robots.txt, apple-touch-icon.png). Those are 404s, not the app page served as
+// an icon or a robots file. App routes never end in a file extension.
+func TestSPAMissingFileIs404(t *testing.T) {
+	h := New(Deps{Web: fstest.MapFS{
+		"index.html": {Data: []byte("<title>Palla</title>")},
+		"robots.txt": {Data: []byte("User-agent: *")},
+	}})
+	for _, path := range []string{"/favicon.ico", "/apple-touch-icon.png", "/sitemap.xml", "/galleries/x/photo.jpg"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "<title>") {
+			t.Errorf("GET %s: %d, want 404 without index.html", path, rec.Code)
+		}
+	}
+	if rec := httptest.NewRecorder(); true {
+		h.ServeHTTP(rec, httptest.NewRequest("GET", "/robots.txt", nil))
+		if rec.Code != http.StatusOK || rec.Body.String() != "User-agent: *" {
+			t.Errorf("GET /robots.txt: %d %q, want the file", rec.Code, rec.Body.String())
+		}
+	}
+	for _, path := range []string{"/", "/galleries/0b7e6a3e-9f2c-4f7e-8a51-2d3c4b5a6f70", "/index.html"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<title>") {
+			t.Errorf("GET %s: %d, want index.html", path, rec.Code)
+		}
+	}
+}
