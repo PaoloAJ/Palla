@@ -21,12 +21,28 @@ type fakeGalleries struct {
 	err  error
 	slug string
 	gate gallery.Gate
+	// visitors maps a visitor ID to its email; favorites to its photo IDs.
+	visitors  map[uuid.UUID]string
+	favorites map[uuid.UUID][]uuid.UUID
+	favErr    error
 }
 
 func (f *fakeGalleries) PublicGallery(_ context.Context, slug string, _ time.Time, gate gallery.Gate) (gallery.PublicView, error) {
 	f.slug = slug
 	f.gate = gate
 	return f.view, f.err
+}
+
+func (f *fakeGalleries) Visitor(_ context.Context, galleryID, visitorID uuid.UUID) (db.GalleryVisitor, error) {
+	email, ok := f.visitors[visitorID]
+	if !ok {
+		return db.GalleryVisitor{}, gallery.ErrNotFound
+	}
+	return db.GalleryVisitor{ID: visitorID, GalleryID: galleryID, Email: email}, nil
+}
+
+func (f *fakeGalleries) VisitorFavorites(_ context.Context, visitorID uuid.UUID) ([]uuid.UUID, error) {
+	return f.favorites[visitorID], f.favErr
 }
 
 var built = Assets{
@@ -172,8 +188,10 @@ func TestOpenGallery(t *testing.T) {
 	first := `<li style="--r:1.5000"><a href="/img/` + id1 + `/l" data-photo="` + id1 + `" data-index="0">` +
 		`<img src="/img/` + id1 + `/s" srcset="/img/` + id1 + `/s 400w, /img/` + id1 + `/m 1600w" ` +
 		`sizes="(min-width: 640px) 300px, 180px" data-sizes="(min-width: 640px) 300px, 180px" width="3000" height="2000" alt="Photo 1 of 10" decoding="async" ` +
-		`loading="eager" fetchpriority="high"></a></li>`
+		`loading="eager" fetchpriority="high"></a>` +
+		`<button type="button" class="heart" data-photo="` + id1 + `" aria-pressed="false" aria-label="Favorite photo 1" hidden></button></li>`
 	mustContain(t, body, first)
+	mustNotContain(t, body, `class="fav-count"`, `aria-pressed="true"`)
 
 	// Tiles appear in order, priority hints on the first two, eager through the 8th.
 	tiles := strings.Split(body, "<li style=")[1:]
@@ -357,4 +375,104 @@ func TestDevAssets(t *testing.T) {
 		`<script type="module" src="/src/client/main.ts"></script>`,
 	)
 	mustNotContain(t, body, `rel="preload"`, `rel="stylesheet"`)
+}
+
+var visitorID = uuid.MustParse("11111111-1111-1111-1111-111111111111")
+
+// visitorViewer reports id as the visitor for any gallery, as httpapi does
+// once the cookie and the row have checked out.
+func visitorViewer(id uuid.UUID, asked *uuid.UUID) Viewer {
+	return Viewer{VisitorID: func(galleryID uuid.UUID) (uuid.UUID, bool) {
+		if asked != nil {
+			*asked = galleryID
+		}
+		return id, true
+	}}
+}
+
+func serveAs(t *testing.T, f *fakeGalleries, v Viewer) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	newPages(t, f, built).Gallery(rec, httptest.NewRequest("GET", "/g/abcdefghjkmn", nil), "abcdefghjkmn", v)
+	return rec
+}
+
+func TestGalleryVisitorFavorites(t *testing.T) {
+	view := openView("Wedding", photo(1, 3000, 2000), photo(2, 3000, 2000), photo(3, 3000, 2000))
+	view.Gallery.ID = uuid.MustParse("22222222-2222-2222-2222-222222222222")
+	f := &fakeGalleries{
+		view:      view,
+		visitors:  map[uuid.UUID]string{visitorID: "ana@example.com"},
+		favorites: map[uuid.UUID][]uuid.UUID{visitorID: {photo(1, 0, 0).ID, photo(3, 0, 0).ID}},
+	}
+	var asked uuid.UUID
+	rec := serveAs(t, f, visitorViewer(visitorID, &asked))
+	checkCommon(t, rec, http.StatusOK, "private, no-cache")
+	if asked != view.Gallery.ID {
+		t.Errorf("VisitorID asked for gallery %v, want %v", asked, view.Gallery.ID)
+	}
+	heart := func(n int, pressed bool) string {
+		return fmt.Sprintf(`<button type="button" class="heart" data-photo="00000000-0000-0000-0000-%012d" aria-pressed="%v" aria-label="Favorite photo %d" hidden></button>`, n, pressed, n)
+	}
+	body := rec.Body.String()
+	mustContain(t, body, heart(1, true), heart(2, false), heart(3, true),
+		`3 photos<span class="fav-count" data-count="2">2</span></p>`)
+}
+
+func TestGalleryPageData(t *testing.T) {
+	view := openView("Wedding", photo(1, 3000, 2000), photo(2, 3000, 2000))
+	f := &fakeGalleries{
+		view:      view,
+		visitors:  map[uuid.UUID]string{visitorID: "ana@example.com"},
+		favorites: map[uuid.UUID][]uuid.UUID{visitorID: {photo(2, 0, 0).ID}},
+	}
+	p := newPages(t, f, built)
+	data, err := p.galleryData(context.Background(), view, visitorViewer(visitorID, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.VisitorEmail != "ana@example.com" || data.FavoriteCount != 1 || len(data.Favorites) != 1 ||
+		!data.Favorites["00000000-0000-0000-0000-000000000002"] {
+		t.Errorf("visitor data = %q %d %v", data.VisitorEmail, data.FavoriteCount, data.Favorites)
+	}
+
+	data, err = p.galleryData(context.Background(), view, Viewer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.VisitorEmail != "" || data.FavoriteCount != 0 || len(data.Favorites) != 0 {
+		t.Errorf("no visitor data = %q %d %v", data.VisitorEmail, data.FavoriteCount, data.Favorites)
+	}
+}
+
+func TestGalleryVisitorGone(t *testing.T) {
+	// The row vanished between the cookie check and the page load.
+	f := &fakeGalleries{view: openView("Wedding", photo(1, 3000, 2000))}
+	rec := serveAs(t, f, visitorViewer(visitorID, nil))
+	checkCommon(t, rec, http.StatusOK, "private, no-cache")
+	mustNotContain(t, rec.Body.String(), `class="fav-count"`, `aria-pressed="true"`)
+}
+
+func TestGalleryNoVisitor(t *testing.T) {
+	f := &fakeGalleries{
+		view:      openView("Wedding", photo(1, 3000, 2000)),
+		visitors:  map[uuid.UUID]string{visitorID: "ana@example.com"},
+		favorites: map[uuid.UUID][]uuid.UUID{visitorID: {photo(1, 0, 0).ID}},
+	}
+	v := Viewer{VisitorID: func(uuid.UUID) (uuid.UUID, bool) { return uuid.Nil, false }}
+	body := serveAs(t, f, v).Body.String()
+	mustContain(t, body, `aria-pressed="false" aria-label="Favorite photo 1" hidden></button>`, "1 photo</p>")
+	mustNotContain(t, body, `class="fav-count"`, `aria-pressed="true"`)
+}
+
+func TestGalleryFavoritesError(t *testing.T) {
+	f := &fakeGalleries{
+		view:     openView("Wedding", photo(1, 3000, 2000)),
+		visitors: map[uuid.UUID]string{visitorID: "ana@example.com"},
+		favErr:   fmt.Errorf("db down"),
+	}
+	rec := serveAs(t, f, visitorViewer(visitorID, nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", rec.Code)
+	}
 }

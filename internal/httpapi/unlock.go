@@ -34,7 +34,7 @@ func (d Deps) viewerGate(c *gin.Context) gallery.Gate {
 
 // galleryPage serves GET and HEAD /g/:slug.
 func (d Deps) galleryPage(c *gin.Context) {
-	d.Client.Gallery(c.Writer, c.Request, c.Param("slug"), clientpage.Viewer{Gate: d.viewerGate(c)})
+	d.Client.Gallery(c.Writer, c.Request, c.Param("slug"), clientpage.Viewer{Gate: d.viewerGate(c), VisitorID: d.visitorFunc(c)})
 }
 
 // unlockGet sends a browser that lands on the unlock URL (a bookmark, or the

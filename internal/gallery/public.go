@@ -60,22 +60,13 @@ func expired(expiresAt *time.Time, now time.Time) bool {
 // malformed slug is ErrNotFound; an expired gallery is ErrExpired (which wins
 // over ErrLocked) and a password-protected one the gate refuses is ErrLocked.
 func (s *Service) PublicGallery(ctx context.Context, slug string, now time.Time, gate Gate) (PublicView, error) {
-	if !ValidSlug(slug) {
-		return PublicView{}, ErrNotFound
-	}
-	row, err := s.Q.GetGalleryBySlug(ctx, slug)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return PublicView{}, ErrNotFound
+	row, err := s.gallery(ctx, slug, now, gate)
+	view := PublicView{Gallery: row.Gallery, OwnerName: row.OwnerName}
+	if errors.Is(err, ErrExpired) || errors.Is(err, ErrLocked) {
+		return view, err
 	}
 	if err != nil {
 		return PublicView{}, err
-	}
-	view := PublicView{Gallery: row.Gallery, OwnerName: row.OwnerName}
-	if expired(row.Gallery.ExpiresAt, now) {
-		return view, ErrExpired
-	}
-	if locked(row.Gallery, gate) {
-		return view, ErrLocked
 	}
 	if view.Photos, err = s.Q.ListReadyPhotos(ctx, row.Gallery.ID); err != nil {
 		return PublicView{}, err

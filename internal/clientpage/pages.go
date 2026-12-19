@@ -14,6 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
+	"palla/internal/db"
 	"palla/internal/gallery"
 )
 
@@ -23,12 +26,17 @@ var templateFiles embed.FS
 // Galleries is the part of gallery.Service the pages use.
 type Galleries interface {
 	PublicGallery(ctx context.Context, slug string, now time.Time, gate gallery.Gate) (gallery.PublicView, error)
+	Visitor(ctx context.Context, galleryID, visitorID uuid.UUID) (db.GalleryVisitor, error)
+	VisitorFavorites(ctx context.Context, visitorID uuid.UUID) ([]uuid.UUID, error)
 }
 
 // Viewer is what the caller knows about who is asking. Gate says whether
 // they may enter a password-protected gallery (owner or access cookie).
+// VisitorID names the visitor they joined the gallery as, if any; nil means
+// none.
 type Viewer struct {
-	Gate gallery.Gate
+	Gate      gallery.Gate
+	VisitorID func(galleryID uuid.UUID) (uuid.UUID, bool)
 }
 
 // Pages renders the client gallery pages.
@@ -67,6 +75,11 @@ type page struct {
 	Tiles  []tile
 	Owner  string
 	Error  string
+
+	// The visitor's picks; empty when no visitor has joined from this browser.
+	VisitorEmail  string
+	Favorites     map[string]bool
+	FavoriteCount int
 }
 
 type preview struct {
@@ -84,6 +97,8 @@ type tile struct {
 	Height   int32
 	Eager    bool
 	Priority bool
+	Number   int // 1-based, for labels
+	Favorite bool
 }
 
 // Gallery serves GET and HEAD /g/:slug.
@@ -91,8 +106,12 @@ func (p *Pages) Gallery(w http.ResponseWriter, r *http.Request, slug string, v V
 	view, err := p.g.PublicGallery(r.Context(), slug, p.now(), v.Gate)
 	switch {
 	case err == nil:
-		data := page{Assets: p.assets, Title: view.Gallery.Title, Slug: view.Gallery.Slug}
-		p.open(&data, view)
+		data, err := p.galleryData(r.Context(), view, v)
+		if err != nil {
+			slog.Error("gallery visitor favorites", "gallery", view.Gallery.ID, "err", err)
+			failed(w)
+			return
+		}
 		p.render(w, r, "gallery", http.StatusOK, "private, no-cache", data)
 	case errors.Is(err, gallery.ErrLocked):
 		p.Locked(w, r, view.Gallery.Slug, view.Gallery.Title, http.StatusOK, "")
@@ -122,6 +141,34 @@ func (p *Pages) NotFound(w http.ResponseWriter, r *http.Request) {
 	p.render(w, r, "notfound", http.StatusNotFound, "no-store", page{Assets: p.assets, Title: "Gallery not found"})
 }
 
+// galleryData builds the open gallery page, with the favorites of the visitor
+// v names. A visitor whose row is gone counts as none.
+func (p *Pages) galleryData(ctx context.Context, view gallery.PublicView, v Viewer) (page, error) {
+	data := page{Assets: p.assets, Title: view.Gallery.Title, Slug: view.Gallery.Slug}
+	if v.VisitorID != nil {
+		if id, ok := v.VisitorID(view.Gallery.ID); ok {
+			visitor, err := p.g.Visitor(ctx, view.Gallery.ID, id)
+			switch {
+			case err == nil:
+				ids, err := p.g.VisitorFavorites(ctx, visitor.ID)
+				if err != nil {
+					return page{}, err
+				}
+				data.VisitorEmail = visitor.Email
+				data.Favorites = make(map[string]bool, len(ids))
+				for _, id := range ids {
+					data.Favorites[id.String()] = true
+				}
+				data.FavoriteCount = len(ids)
+			case !errors.Is(err, gallery.ErrNotFound):
+				return page{}, err
+			}
+		}
+	}
+	p.open(&data, view)
+	return data, nil
+}
+
 func (p *Pages) open(data *page, view gallery.PublicView) {
 	n := len(view.Photos)
 	data.Owner = view.OwnerName
@@ -149,6 +196,8 @@ func (p *Pages) open(data *page, view gallery.PublicView) {
 			Height:   ph.Height,
 			Eager:    i < 8,
 			Priority: i < 2,
+			Number:   i + 1,
+			Favorite: data.Favorites[ph.ID.String()],
 		}
 	}
 }

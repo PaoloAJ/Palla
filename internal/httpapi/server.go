@@ -57,6 +57,7 @@ func New(d Deps) http.Handler {
 	api.POST("/galleries", d.createGallery)
 	api.GET("/galleries/:id", d.getGallery)
 	api.PATCH("/galleries/:id", d.patchGallery)
+	api.GET("/galleries/:id/favorites", d.galleryFavorites)
 	api.POST("/galleries/:id/photos", d.registerPhoto)
 	api.PUT("/photos/:id/sizes/:size", d.putSize)
 	api.POST("/photos/:id/complete", d.completePhoto)
@@ -76,6 +77,10 @@ func New(d Deps) http.Handler {
 		client.POST("/unlock", d.unlock(newUnlockLimiter(time.Now)))
 		client.GET("/unlock", d.unlockGet)
 		client.HEAD("/unlock", d.unlockGet)
+		// JSON endpoints for the gallery page's script.
+		client.POST("/visitor", d.joinGallery)
+		client.PUT("/favorites/:photoId", d.setFavorite(true))
+		client.DELETE("/favorites/:photoId", d.setFavorite(false))
 	}
 
 	engine.NoMethod(func(c *gin.Context) {

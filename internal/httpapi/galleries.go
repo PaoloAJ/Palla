@@ -190,6 +190,40 @@ func (d Deps) patchGallery(c *gin.Context) {
 	c.JSON(http.StatusOK, toGallery(g, ready, g.CoverPhotoID))
 }
 
+type favoritePhotoJSON struct {
+	ID       string `json:"id"`
+	Filename string `json:"filename"`
+}
+
+type visitorPicksJSON struct {
+	Email  string              `json:"email"`
+	Since  time.Time           `json:"since"`
+	Photos []favoritePhotoJSON `json:"photos"`
+}
+
+// galleryFavorites lists each visitor's favorites in one of the owner's
+// galleries: visitors by first visit, photos in gallery order.
+func (d Deps) galleryFavorites(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	picks, err := d.Galleries.GalleryFavorites(c.Request.Context(), currentUser(c), id)
+	if err != nil {
+		localError(c, err)
+		return
+	}
+	out := make([]visitorPicksJSON, 0, len(picks))
+	for _, v := range picks {
+		photos := make([]favoritePhotoJSON, 0, len(v.Photos))
+		for _, p := range v.Photos {
+			photos = append(photos, favoritePhotoJSON{ID: p.ID.String(), Filename: p.Filename})
+		}
+		out = append(out, visitorPicksJSON{Email: v.Email, Since: v.Since.UTC(), Photos: photos})
+	}
+	c.JSON(http.StatusOK, gin.H{"visitors": out})
+}
+
 func (d Deps) registerPhoto(c *gin.Context) {
 	id, ok := idParam(c, "id")
 	if !ok {
