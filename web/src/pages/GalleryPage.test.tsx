@@ -1,4 +1,4 @@
-import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
@@ -260,5 +260,79 @@ describe('GalleryPage', () => {
       </MemoryRouter>,
     )
     expect(await screen.findByText("Couldn't load this gallery.")).toBeInTheDocument()
+  })
+})
+
+describe('gallery page restyle', () => {
+  function stubSlugGallery() {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1 },
+            photos: [photo('p1', 'a.jpg', 3000, 2000)],
+          }),
+          { status: 200 },
+        ),
+      ),
+    )
+  }
+
+  function stubClipboard(writeText: (text: string) => Promise<void>) {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+    Reflect.deleteProperty(navigator, 'clipboard')
+  })
+
+  it('copies the client link and resets the label after two seconds', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    stubClipboard(writeText)
+    stubSlugGallery()
+    await renderPage()
+    vi.useFakeTimers()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
+    })
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/g/abc123def456`)
+    expect(screen.getByText('Link copied')).toBeInTheDocument()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
+  })
+
+  it('does nothing visible when copying fails', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+    stubClipboard(writeText)
+    stubSlugGallery()
+    await renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalled())
+    expect(screen.queryByText('Link copied')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
+  })
+
+  it('shows the client link', async () => {
+    stubSlugGallery()
+    await renderPage()
+    expect(screen.getByRole('link', { name: /\/g\/abc123def456/ })).toHaveAttribute('href', '/g/abc123def456')
+  })
+
+  it('photos sit in the justified grid', async () => {
+    stubSlugGallery()
+    await renderPage()
+    expect(screen.getByAltText('a.jpg').closest('li')).toHaveStyle({ '--r': '1.5' })
+  })
+
+  it('drop area has no inline style', async () => {
+    stubSlugGallery()
+    await renderPage()
+    const drop = screen.getByText('Drop photos here, or').closest('.drop')
+    expect(drop).not.toBeNull()
+    expect(drop).not.toHaveAttribute('style')
   })
 })

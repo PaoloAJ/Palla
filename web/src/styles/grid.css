@@ -1,0 +1,34 @@
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  --row: 200px;
+}
+
+.grid > li {
+  flex: var(--r) 1 calc(var(--r) * var(--row));
+  aspect-ratio: var(--r);
+  background: var(--surface);
+}
+
+.grid > li.grid-end {
+  flex: 1000 1 0;
+  aspect-ratio: auto;
+  background: none;
+}
+
+.grid img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+@media (max-width: 639px) {
+  .grid {
+    --row: 120px;
+  }
+}
