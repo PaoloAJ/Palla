@@ -18,6 +18,16 @@ async function readTakenAt(file: File): Promise<string | null> {
   }
 }
 
+// Some engines (older Safari) throw on the options argument; retry once without it.
+async function decode(file: File): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: 'from-image' })
+  } catch (err) {
+    if (err instanceof TypeError || err instanceof RangeError) return createImageBitmap(file)
+    throw err
+  }
+}
+
 export async function makeCopies(file: File): Promise<{
   width: number
   height: number
@@ -25,13 +35,17 @@ export async function makeCopies(file: File): Promise<{
   copies: Record<SizeName, Blob>
 }> {
   const takenAt = await readTakenAt(file)
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  const bitmap = await decode(file)
   try {
     const copies = {} as Record<SizeName, Blob>
     for (const size of Object.keys(SIZES) as SizeName[]) {
       const { width, height } = fitWithin(bitmap.width, bitmap.height, SIZES[size])
       const canvas = new OffscreenCanvas(width, height)
-      canvas.getContext('2d')!.drawImage(bitmap, 0, 0, width, height)
+      const ctx = canvas.getContext('2d')!
+      // JPEG has no alpha; without this, transparent PNG pixels come out black.
+      ctx.fillStyle = '#fff'
+      ctx.fillRect(0, 0, width, height)
+      ctx.drawImage(bitmap, 0, 0, width, height)
       copies[size] = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.82 })
     }
     return { width: bitmap.width, height: bitmap.height, takenAt, copies }
