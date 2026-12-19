@@ -20,7 +20,7 @@ func TestSPA(t *testing.T) {
 		return rec
 	}
 
-	for _, path := range []string{"/", "/g/abc", "/galleries/abc"} {
+	for _, path := range []string{"/", "/galleries/abc"} {
 		r := get(path)
 		if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "<title>Palla</title>") {
 			t.Errorf("GET %s: %d %q, want index.html", path, r.Code, r.Body.String())
@@ -28,11 +28,16 @@ func TestSPA(t *testing.T) {
 		if ct := r.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 			t.Errorf("GET %s: Content-Type %q", path, ct)
 		}
+		if cc := r.Header().Get("Cache-Control"); cc != "no-cache" {
+			t.Errorf("GET %s: Cache-Control %q, want no-cache", path, cc)
+		}
 	}
 	if r := get("/assets/x.js"); r.Code != http.StatusOK || r.Body.String() != "console.log(1)" {
 		t.Errorf("GET /assets/x.js: %d %q", r.Code, r.Body.String())
+	} else if cc := r.Header().Get("Cache-Control"); cc != "public, max-age=31536000, immutable" {
+		t.Errorf("GET /assets/x.js: Cache-Control %q, want immutable", cc)
 	}
-	for _, path := range []string{"/api/nope", "/auth/nope", "/img/nope", "/dl/nope"} {
+	for _, path := range []string{"/api/nope", "/auth/nope", "/img/nope", "/dl/nope", "/g/abc", "/g/abc/extra"} {
 		r := get(path)
 		if r.Code != http.StatusNotFound || strings.TrimSpace(r.Body.String()) != `{"error":"not_found"}` {
 			t.Errorf("GET %s: %d %q, want 404 not_found", path, r.Code, r.Body.String())

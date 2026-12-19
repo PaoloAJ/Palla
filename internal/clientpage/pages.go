@@ -1,0 +1,158 @@
+// Package clientpage renders the pages a gallery visitor sees at /g/:slug.
+package clientpage
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"errors"
+	"html/template"
+	"log/slog"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"palla/internal/gallery"
+)
+
+//go:embed templates/*.html
+var templateFiles embed.FS
+
+// Galleries is the part of gallery.Service the pages use.
+type Galleries interface {
+	PublicGallery(ctx context.Context, slug string, now time.Time) (gallery.PublicView, error)
+}
+
+// Pages renders the client gallery pages.
+type Pages struct {
+	g         Galleries
+	assets    Assets
+	publicURL string
+	now       func() time.Time
+	tmpl      map[string]*template.Template
+}
+
+// New parses the embedded templates. publicURL is the site's base URL, used
+// for absolute link-preview image URLs.
+func New(g Galleries, assets Assets, publicURL string, now func() time.Time) (*Pages, error) {
+	p := &Pages{g: g, assets: assets, publicURL: strings.TrimRight(publicURL, "/"), now: now,
+		tmpl: map[string]*template.Template{}}
+	for _, name := range []string{"gallery", "locked", "expired", "notfound"} {
+		t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
+		if err != nil {
+			return nil, err
+		}
+		p.tmpl[name] = t
+	}
+	return p, nil
+}
+
+// page is what every template gets. Only the fields a page needs are set;
+// the gallery row itself is never passed, so its password hash and Drive
+// folder can't reach a template.
+type page struct {
+	Assets Assets
+	Title  string
+	Slug   string
+	OG     *preview
+	Count  string
+	Tiles  []tile
+	Owner  string
+}
+
+type preview struct {
+	Title string
+	Image string
+}
+
+type tile struct {
+	ID       string
+	Index    int
+	Alt      string
+	Style    template.CSS // "--r:<ratio>", formatted here from two integers
+	Sizes    string
+	Width    int32
+	Height   int32
+	Eager    bool
+	Priority bool
+}
+
+// Gallery serves GET and HEAD /g/:slug.
+func (p *Pages) Gallery(w http.ResponseWriter, r *http.Request, slug string) {
+	view, err := p.g.PublicGallery(r.Context(), slug, p.now())
+	data := page{Assets: p.assets, Title: view.Gallery.Title, Slug: view.Gallery.Slug}
+	switch {
+	case err == nil:
+		p.open(&data, view)
+		p.render(w, r, "gallery", http.StatusOK, "private, no-cache", data)
+	case errors.Is(err, gallery.ErrLocked):
+		p.render(w, r, "locked", http.StatusOK, "no-store", data)
+	case errors.Is(err, gallery.ErrExpired):
+		p.render(w, r, "expired", http.StatusGone, "no-store", data)
+	case errors.Is(err, gallery.ErrNotFound):
+		p.render(w, r, "notfound", http.StatusNotFound, "no-store", page{Assets: p.assets, Title: "Gallery not found"})
+	default:
+		slog.Error("public gallery", "slug", slug, "err", err)
+		failed(w)
+	}
+}
+
+func (p *Pages) open(data *page, view gallery.PublicView) {
+	n := len(view.Photos)
+	data.Owner = view.OwnerName
+	data.Count = strconv.Itoa(n) + " photos"
+	if n == 1 {
+		data.Count = "1 photo"
+	}
+	data.OG = &preview{Title: view.Gallery.Title}
+	if view.CoverID != nil {
+		data.OG.Image = p.publicURL + "/img/" + view.CoverID.String() + "/m"
+	}
+	data.Tiles = make([]tile, n)
+	for i, ph := range view.Photos {
+		ratio := 1.0
+		if ph.Width > 0 && ph.Height > 0 {
+			ratio = float64(ph.Width) / float64(ph.Height)
+		}
+		data.Tiles[i] = tile{
+			ID:       ph.ID.String(),
+			Index:    i,
+			Alt:      "Photo " + strconv.Itoa(i+1) + " of " + strconv.Itoa(n),
+			Style:    template.CSS("--r:" + strconv.FormatFloat(ratio, 'f', 4, 64)),
+			Sizes:    "(min-width: 640px) " + strconv.Itoa(int(math.Round(ratio*200))) + "px, 100vw",
+			Width:    ph.Width,
+			Height:   ph.Height,
+			Eager:    i < 8,
+			Priority: i < 2,
+		}
+	}
+}
+
+// render executes the page into a buffer first so a template error becomes a
+// clean 500 instead of a half-written page.
+func (p *Pages) render(w http.ResponseWriter, r *http.Request, name string, status int, cache string, data page) {
+	var buf bytes.Buffer
+	if err := p.tmpl[name].ExecuteTemplate(&buf, "layout", data); err != nil {
+		slog.Error("render client page", "page", name, "err", err)
+		failed(w)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", cache)
+	h.Set("X-Robots-Tag", "noindex")
+	h.Set("Referrer-Policy", "same-origin")
+	w.WriteHeader(status)
+	if r.Method != http.MethodHead {
+		w.Write(buf.Bytes())
+	}
+}
+
+func failed(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusInternalServerError)
+	w.Write([]byte("Something went wrong."))
+}

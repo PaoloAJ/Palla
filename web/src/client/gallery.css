@@ -1,0 +1,110 @@
+@import '../styles/tokens.css';
+@import '../styles/grid.css';
+
+body {
+  padding: 24px;
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding-bottom: 16px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.page-header h1 {
+  margin: 0;
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: clamp(28px, 4vw, 44px);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+}
+
+#controls {
+  color: var(--ink-2);
+}
+
+.notice {
+  max-width: 32rem;
+}
+
+.unlock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 16px;
+  margin-top: 24px;
+}
+
+.unlock input {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  padding: 4px 0;
+}
+
+.unlock button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--plum);
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+
+.unlock button:hover {
+  text-decoration: underline;
+}
+
+.page-footer {
+  margin-top: 24px;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+}
+
+:root[data-view='reel'] .grid {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 0;
+  scroll-snap-type: y mandatory;
+}
+
+:root[data-view='reel'] .grid > li {
+  flex: none;
+  width: 100%;
+  aspect-ratio: var(--r);
+  scroll-snap-align: start;
+}
+
+:root[data-view='reel'] .grid img {
+  object-fit: contain;
+}
+
+:root[data-view='reel'] .grid > li.grid-end {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  body {
+    padding: 12px;
+  }
+
+  .page-header {
+    margin-bottom: 12px;
+  }
+}

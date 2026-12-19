@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"palla/internal/auth"
+	"palla/internal/clientpage"
 	"palla/internal/db"
 	"palla/internal/db/testdb"
 	"palla/internal/gallery"
@@ -64,10 +65,12 @@ func newEnv(t *testing.T) *env {
 	e := &env{drive: drive, tokens: tokens, tx: tx}
 	e.owner = login("owner", true)
 	e.other = login("other", false)
-	e.h = New(Deps{
-		Q: q, Sessions: s,
-		Galleries: &gallery.Service{Q: q, Tokens: tokens, Drive: drive, Media: store, RootName: "Palla"},
-	})
+	svc := &gallery.Service{Q: q, Tokens: tokens, Drive: drive, Media: store, RootName: "Palla"}
+	pages, err := clientpage.New(svc, clientpage.Assets{Dev: true}, "https://palla.example", time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = New(Deps{Q: q, Sessions: s, Galleries: svc, Client: pages})
 	return e
 }
 

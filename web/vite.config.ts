@@ -9,7 +9,13 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { '/api': api, '/auth': api, '/img': api, '/dl': api },
+    proxy: { '/api': api, '/auth': api, '/img': api, '/dl': api, '/g': api },
+  },
+  build: {
+    manifest: true,
+    rolldownOptions: {
+      input: { app: 'index.html', gallery: 'src/client/main.ts' },
+    },
   },
   test: {
     environment: 'jsdom',

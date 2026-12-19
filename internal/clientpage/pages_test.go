@@ -1,0 +1,305 @@
+package clientpage
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"palla/internal/db"
+	"palla/internal/gallery"
+)
+
+type fakeGalleries struct {
+	view gallery.PublicView
+	err  error
+	slug string
+}
+
+func (f *fakeGalleries) PublicGallery(_ context.Context, slug string, _ time.Time) (gallery.PublicView, error) {
+	f.slug = slug
+	return f.view, f.err
+}
+
+var built = Assets{
+	Script:  "/assets/gallery-2.js",
+	Styles:  []string{"/assets/gallery-2.css"},
+	Preload: []string{"/assets/instrument-serif-latin-400-italic-AAA.woff2"},
+}
+
+func photo(n, w, h int) db.Photo {
+	return db.Photo{ID: uuid.MustParse(fmt.Sprintf("00000000-0000-0000-0000-%012d", n)), Width: int32(w), Height: int32(h), Status: "ready"}
+}
+
+func secretGallery(title string) db.Gallery {
+	hash := "secret-hash-value"
+	return db.Gallery{Slug: "abcdefghjkmn", Title: title, DriveFolderID: "drive-folder-secret", PasswordHash: &hash}
+}
+
+func openView(title string, photos ...db.Photo) gallery.PublicView {
+	g := secretGallery(title)
+	g.PasswordHash = nil
+	v := gallery.PublicView{Gallery: g, OwnerName: "Ana Reyes", Photos: photos}
+	if len(photos) > 0 {
+		v.CoverID = &photos[0].ID
+	}
+	return v
+}
+
+func serve(t *testing.T, f *fakeGalleries, assets Assets, method string) *httptest.ResponseRecorder {
+	t.Helper()
+	p, err := New(f, assets, "https://palla.example", func() time.Time { return time.Unix(0, 0) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	p.Gallery(rec, httptest.NewRequest(method, "/g/abcdefghjkmn", nil), "abcdefghjkmn")
+	return rec
+}
+
+func get(t *testing.T, f *fakeGalleries) (*httptest.ResponseRecorder, string) {
+	t.Helper()
+	rec := serve(t, f, built, http.MethodGet)
+	return rec, rec.Body.String()
+}
+
+func checkCommon(t *testing.T, rec *httptest.ResponseRecorder, status int, cache string) {
+	t.Helper()
+	if rec.Code != status {
+		t.Errorf("status = %d, want %d", rec.Code, status)
+	}
+	for k, want := range map[string]string{
+		"Content-Type":    "text/html; charset=utf-8",
+		"X-Robots-Tag":    "noindex",
+		"Referrer-Policy": "same-origin",
+		"Cache-Control":   cache,
+	} {
+		if got := rec.Header().Get(k); got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
+	}
+	body := rec.Body.String()
+	mustContain(t, body,
+		`<html lang="en" data-theme="light">`,
+		`<meta name="robots" content="noindex">`,
+		`<link rel="preload" href="/assets/instrument-serif-latin-400-italic-AAA.woff2" as="font" type="font/woff2" crossorigin>`,
+		`<link rel="stylesheet" href="/assets/gallery-2.css">`,
+		`<script type="module" src="/assets/gallery-2.js"></script>`,
+	)
+	mustNotContain(t, body, "secret-hash-value", "drive-folder-secret", "/@vite/client")
+}
+
+func mustContain(t *testing.T, body string, subs ...string) {
+	t.Helper()
+	for _, s := range subs {
+		if !strings.Contains(body, s) {
+			t.Errorf("body missing %q\n%s", s, body)
+		}
+	}
+}
+
+func mustNotContain(t *testing.T, body string, subs ...string) {
+	t.Helper()
+	for _, s := range subs {
+		if strings.Contains(body, s) {
+			t.Errorf("body contains %q", s)
+		}
+	}
+}
+
+func TestHeadOrder(t *testing.T) {
+	_, body := get(t, &fakeGalleries{view: openView("Wedding", photo(1, 3000, 2000))})
+	order := []string{
+		`<meta charset="utf-8">`,
+		`<meta name="viewport"`,
+		`<script>try{document.documentElement.dataset.theme=localStorage.getItem('palla.theme')==='dark'?'dark':'light'}catch(e){}</script>`,
+		`<script>try{var v=sessionStorage.getItem('palla.view');if(v==='reel'||(!v&&innerWidth<640))document.documentElement.dataset.view='reel'}catch(e){if(innerWidth<640)document.documentElement.dataset.view='reel'}</script>`,
+		`<link rel="preload"`,
+		`<link rel="stylesheet"`,
+		`<script type="module" src=`,
+		`</head>`,
+	}
+	at := 0
+	for _, s := range order {
+		i := strings.Index(body[at:], s)
+		if i < 0 {
+			t.Fatalf("%q missing or out of order\n%s", s, body)
+		}
+		at += i + len(s)
+	}
+}
+
+func TestOpenGallery(t *testing.T) {
+	var photos []db.Photo
+	for i := 1; i <= 10; i++ {
+		photos = append(photos, photo(i, 3000, 2000))
+	}
+	f := &fakeGalleries{view: openView("Wedding", photos...)}
+	rec, body := get(t, f)
+	checkCommon(t, rec, http.StatusOK, "private, no-cache")
+	if f.slug != "abcdefghjkmn" {
+		t.Errorf("slug = %q", f.slug)
+	}
+	mustContain(t, body,
+		"<title>Wedding</title>",
+		"<h1>Wedding</h1>",
+		"10 photos",
+		`<div id="controls"></div>`,
+		`<ul class="grid" id="photos">`,
+		`<li class="grid-end" aria-hidden="true"></li></ul>`,
+		"Photos by Ana Reyes",
+		`<meta property="og:title" content="Wedding">`,
+		`<meta property="og:type" content="website">`,
+		`<meta property="og:image" content="https://palla.example/img/00000000-0000-0000-0000-000000000001/m">`,
+		`alt="Photo 3 of 10"`,
+	)
+	mustNotContain(t, body, "No photos yet.")
+
+	id1 := "00000000-0000-0000-0000-000000000001"
+	first := `<li style="--r:1.5000"><a href="/img/` + id1 + `/l" data-photo="` + id1 + `" data-index="0">` +
+		`<img src="/img/` + id1 + `/s" srcset="/img/` + id1 + `/s 400w, /img/` + id1 + `/m 1600w" ` +
+		`sizes="(min-width: 640px) 300px, 100vw" width="3000" height="2000" alt="Photo 1 of 10" decoding="async" ` +
+		`loading="eager" fetchpriority="high"></a></li>`
+	mustContain(t, body, first)
+
+	// Tiles appear in order, priority hints on the first two, eager through the 8th.
+	tiles := strings.Split(body, "<li style=")[1:]
+	if len(tiles) != 10 {
+		t.Fatalf("tiles = %d, want 10", len(tiles))
+	}
+	for i, tile := range tiles {
+		n := i + 1
+		id := fmt.Sprintf("00000000-0000-0000-0000-%012d", n)
+		if !strings.Contains(tile, fmt.Sprintf(`data-photo="%s" data-index="%d"`, id, i)) {
+			t.Errorf("tile %d: %s", n, tile)
+		}
+		if got := strings.Contains(tile, `fetchpriority="high"`); got != (n <= 2) {
+			t.Errorf("tile %d fetchpriority = %v", n, got)
+		}
+		wantLoading := `loading="eager"`
+		if n > 8 {
+			wantLoading = `loading="lazy"`
+		}
+		if !strings.Contains(tile, wantLoading) {
+			t.Errorf("tile %d: want %s in %s", n, wantLoading, tile)
+		}
+	}
+}
+
+func TestOnePhotoAndNoOwner(t *testing.T) {
+	v := openView("Wedding", photo(1, 3000, 2000))
+	v.OwnerName = ""
+	_, body := get(t, &fakeGalleries{view: v})
+	mustContain(t, body, "1 photo<")
+	mustNotContain(t, body, "1 photos", "Photos by")
+}
+
+func TestExtremeRatios(t *testing.T) {
+	_, body := get(t, &fakeGalleries{view: openView("Wide", photo(1, 6000, 600), photo(2, 600, 6000))})
+	mustContain(t, body,
+		`<li style="--r:10.0000">`, `sizes="(min-width: 640px) 2000px, 100vw"`,
+		`<li style="--r:0.1000">`, `sizes="(min-width: 640px) 20px, 100vw"`,
+	)
+}
+
+func TestEmptyGallery(t *testing.T) {
+	rec, body := get(t, &fakeGalleries{view: openView("Just made")})
+	checkCommon(t, rec, http.StatusOK, "private, no-cache")
+	mustContain(t, body, "<h1>Just made</h1>", "No photos yet.", "0 photos", `<meta property="og:title" content="Just made">`)
+	mustNotContain(t, body, "og:image", "<li style=")
+}
+
+func TestTitleIsEscaped(t *testing.T) {
+	_, body := get(t, &fakeGalleries{view: openView(`<b>Smith</b> & "Q" 🎞`, photo(1, 3000, 2000))})
+	esc := `&lt;b&gt;Smith&lt;/b&gt; &amp; &#34;Q&#34; 🎞`
+	mustContain(t, body,
+		"<title>"+esc+"</title>",
+		"<h1>"+esc+"</h1>",
+		`<meta property="og:title" content="`+esc+`">`,
+	)
+	mustNotContain(t, body, "<b>Smith")
+}
+
+func TestLockedGallery(t *testing.T) {
+	rec, body := get(t, &fakeGalleries{view: gallery.PublicView{Gallery: secretGallery("Wedding"), OwnerName: "Ana Reyes"}, err: gallery.ErrLocked})
+	checkCommon(t, rec, http.StatusOK, "no-store")
+	mustContain(t, body,
+		"<title>Wedding</title>",
+		"<h1>Wedding</h1>",
+		"This gallery is protected.",
+		`method="post" action="/g/abcdefghjkmn/unlock"`,
+		">Password</label>",
+		`type="password" name="password" autocomplete="current-password"`,
+		">View gallery</button>",
+	)
+	mustNotContain(t, body, "og:", "/img/")
+}
+
+func TestExpiredGallery(t *testing.T) {
+	g := secretGallery("Wedding")
+	g.PasswordHash = nil
+	rec, body := get(t, &fakeGalleries{view: gallery.PublicView{Gallery: g, OwnerName: "Ana Reyes"}, err: gallery.ErrExpired})
+	checkCommon(t, rec, http.StatusGone, "no-store")
+	mustContain(t, body,
+		"<title>Wedding</title>",
+		"<h1>Wedding</h1>",
+		"This gallery has expired.",
+		"Ask your photographer if you need the photos again.",
+	)
+	mustNotContain(t, body, "og:", "/img/")
+}
+
+func TestGalleryNotFound(t *testing.T) {
+	rec, body := get(t, &fakeGalleries{err: gallery.ErrNotFound})
+	checkCommon(t, rec, http.StatusNotFound, "no-store")
+	mustContain(t, body,
+		"<title>Gallery not found</title>",
+		"<h1>Gallery not found</h1>",
+		"This link doesn't match a gallery. Check the address, or ask your photographer for a new link.",
+	)
+	mustNotContain(t, body, "og:")
+}
+
+func TestLookupFailure(t *testing.T) {
+	rec, body := get(t, &fakeGalleries{err: fmt.Errorf("db down")})
+	if rec.Code != http.StatusInternalServerError || body != "Something went wrong." {
+		t.Errorf("got %d %q, want 500 Something went wrong.", rec.Code, body)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q", cc)
+	}
+}
+
+func TestHead(t *testing.T) {
+	for _, tc := range []struct {
+		f      *fakeGalleries
+		status int
+	}{
+		{&fakeGalleries{view: openView("Wedding", photo(1, 3000, 2000))}, http.StatusOK},
+		{&fakeGalleries{view: gallery.PublicView{Gallery: secretGallery("W")}, err: gallery.ErrExpired}, http.StatusGone},
+		{&fakeGalleries{err: gallery.ErrNotFound}, http.StatusNotFound},
+	} {
+		rec := serve(t, tc.f, built, http.MethodHead)
+		if rec.Code != tc.status || rec.Body.Len() != 0 {
+			t.Errorf("HEAD: %d with %d body bytes, want %d and none", rec.Code, rec.Body.Len(), tc.status)
+		}
+		if ct := rec.Header().Get("Content-Type"); ct != "text/html; charset=utf-8" {
+			t.Errorf("HEAD Content-Type = %q", ct)
+		}
+	}
+}
+
+func TestDevAssets(t *testing.T) {
+	rec := serve(t, &fakeGalleries{view: openView("Wedding")}, Assets{Dev: true}, http.MethodGet)
+	body := rec.Body.String()
+	mustContain(t, body,
+		`<script type="module" src="/@vite/client"></script>`,
+		`<script type="module" src="/src/client/main.ts"></script>`,
+	)
+	mustNotContain(t, body, `rel="preload"`, `rel="stylesheet"`)
+}

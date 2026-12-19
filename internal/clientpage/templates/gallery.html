@@ -1,0 +1,23 @@
+{{define "content" -}}
+<header class="page-header">
+<div class="heading">
+<h1>{{.Title}}</h1>
+<p class="meta">{{.Count}}{{block "favorites-count" .}}{{/* M3: the visitor's favorites count. */}}{{end}}</p>
+</div>
+{{- block "download" .}}{{/* M3: "Download all" link when the gallery allows downloads. */}}{{end}}
+<div id="controls"></div>
+</header>
+<main>
+<ul class="grid" id="photos">
+{{- range .Tiles}}
+<li style="{{.Style}}"><a href="/img/{{.ID}}/l" data-photo="{{.ID}}" data-index="{{.Index}}"><img src="/img/{{.ID}}/s" srcset="/img/{{.ID}}/s 400w, /img/{{.ID}}/m 1600w" sizes="{{.Sizes}}" width="{{.Width}}" height="{{.Height}}" alt="{{.Alt}}" decoding="async" loading="{{if .Eager}}eager{{else}}lazy{{end}}"{{if .Priority}} fetchpriority="high"{{end}}></a>{{block "heart" .}}{{/* M3: favorite button for this photo. */}}{{end}}</li>
+{{- end}}
+<li class="grid-end" aria-hidden="true"></li></ul>
+{{- if not .Tiles}}
+<p class="notice">No photos yet.</p>
+{{- end}}
+</main>
+{{- with .Owner}}
+<footer class="page-footer">Photos by {{.}}</footer>
+{{- end}}
+{{- end}}

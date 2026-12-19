@@ -11,7 +11,7 @@ import (
 
 // serverPrefixes are paths owned by the Go server; unknown paths there are 404s,
 // never the web app.
-var serverPrefixes = []string{"/api/", "/auth/", "/img/", "/dl/"}
+var serverPrefixes = []string{"/api/", "/auth/", "/img/", "/dl/", "/g/"}
 
 // spa is the NoRoute handler. It serves the built React app: real files as-is,
 // every other GET path gets index.html so client-side routes work on reload.
@@ -37,6 +37,10 @@ func spa(web fs.FS) gin.HandlerFunc {
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if name != "" && name != "index.html" {
 			if info, err := fs.Stat(web, name); err == nil && !info.IsDir() {
+				if strings.HasPrefix(name, "assets/") {
+					// Vite puts a content hash in every file name under assets/.
+					c.Header("Cache-Control", "public, max-age=31536000, immutable")
+				}
 				http.ServeFileFS(c.Writer, r, web, name) // sets its own status
 				return
 			}
