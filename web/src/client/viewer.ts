@@ -40,22 +40,32 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   el.append(img, bar)
   document.body.append(el)
 
+  // With the favorites filter on, hidden tiles are skipped. The open photo may
+  // itself have been un-hearted; it stays, only stepping avoids hidden tiles.
+  const filtered = () => grid.dataset.filter === 'favorites'
+  const visible = (i: number) =>
+    !filtered() || links[i].closest('li')?.querySelector('.heart')?.getAttribute('aria-pressed') === 'true'
+  function neighbor(i: number, by: number): number {
+    for (let n = i + by; n >= 0 && n < links.length; n += by) if (visible(n)) return n
+    return -1
+  }
+
   function show(i: number) {
     const changed = current !== -1 && !el.hidden
     current = i
     img.srcset = srcset(id(i))
     img.alt = links[i].querySelector('img')?.alt ?? ''
     count.textContent = `${i + 1} / ${links.length}`
-    prevButton.disabled = i === 0
-    nextButton.disabled = i === links.length - 1
+    prevButton.disabled = neighbor(i, -1) === -1
+    nextButton.disabled = neighbor(i, 1) === -1
     if (changed) {
       // Restart the photo-change fade.
       img.classList.remove('viewer-change')
       void img.offsetWidth
       img.classList.add('viewer-change')
     }
-    for (const n of [i - 1, i + 1]) {
-      if (n < 0 || n >= links.length) continue
+    for (const n of [neighbor(i, -1), neighbor(i, 1)]) {
+      if (n === -1) continue
       const pre = new Image()
       pre.sizes = '100vw'
       pre.srcset = srcset(id(n))
@@ -83,8 +93,9 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   }
 
   function step(by: number) {
-    const i = current + by
-    if (el.hidden || i < 0 || i >= links.length) return
+    if (el.hidden) return
+    const i = neighbor(current, by)
+    if (i === -1) return
     show(i)
     history.replaceState({ viewer: true }, '', '#p=' + id(i))
   }

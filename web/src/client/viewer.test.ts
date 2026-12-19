@@ -266,3 +266,28 @@ test('prefetches the neighbours of the shown photo', () => {
   viewer!.next()
   expect(made).toHaveLength(1)
 })
+
+test('steps only through favorites while the filter is on', () => {
+  create()
+  const grid = document.getElementById('photos') as HTMLElement
+  document.querySelectorAll('li:not(.grid-end)').forEach((li, i) => {
+    li.insertAdjacentHTML('beforeend', `<button class="heart" aria-pressed="${i !== 1}"></button>`)
+  })
+  grid.dataset.filter = 'favorites'
+  expect(clickTile(0)).toBe(true)
+  expect(photo().alt).toBe('Photo 1 of 3')
+  button('Next').click()
+  expect(photo().alt).toBe('Photo 3 of 3')
+  expect(button('Next').disabled).toBe(true)
+  key('ArrowLeft')
+  expect(photo().alt).toBe('Photo 1 of 3')
+  // Un-hearting the open photo leaves it open but not steppable-to.
+  document.querySelectorAll('.heart')[0].setAttribute('aria-pressed', 'false')
+  key('ArrowRight')
+  expect(photo().alt).toBe('Photo 3 of 3')
+  key('ArrowLeft')
+  expect(photo().alt).toBe('Photo 3 of 3')
+  delete grid.dataset.filter
+  key('ArrowLeft')
+  expect(photo().alt).toBe('Photo 2 of 3')
+})
