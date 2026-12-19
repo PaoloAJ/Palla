@@ -141,7 +141,7 @@ func TestSPATraversal(t *testing.T) {
 // GET /api must not answer with the web app.
 func TestServerPrefixRootsAre404(t *testing.T) {
 	h := New(Deps{Web: fstest.MapFS{"index.html": {Data: []byte("<title>Palla</title>")}}})
-	for _, path := range []string{"/api", "/auth", "/img", "/dl"} {
+	for _, path := range []string{"/api", "/auth", "/img", "/dl", "/g"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
 		if rec.Code != http.StatusNotFound || strings.TrimSpace(rec.Body.String()) != `{"error":"not_found"}` {
@@ -149,7 +149,7 @@ func TestServerPrefixRootsAre404(t *testing.T) {
 		}
 	}
 	// Paths that merely start with the same letters are app routes.
-	for _, path := range []string{"/apiary", "/authors", "/images", "/dlx"} {
+	for _, path := range []string{"/apiary", "/authors", "/images", "/dlx", "/gallery"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<title>") {
