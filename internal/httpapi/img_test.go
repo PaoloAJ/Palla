@@ -14,10 +14,16 @@ func (e *env) readyPhoto(t *testing.T) (galleryID, photoID string) {
 	g := e.createGallery(t)
 	photoID = e.register(t, g.ID)
 	e.putAll(t, photoID)
+	// A Drive file per photo, in the folder of the upload just started, so
+	// one env can hold several ready photos.
+	fileID := "file-" + photoID
 	e.drive.Mu.Lock()
-	e.drive.Files = map[string]google.FileInfo{"file-1": {ID: "file-1", Size: 1000, Parents: []string{e.drive.Sessions[0].ParentID}}}
+	if e.drive.Files == nil {
+		e.drive.Files = map[string]google.FileInfo{}
+	}
+	e.drive.Files[fileID] = google.FileInfo{ID: fileID, Size: 1000, Parents: []string{e.drive.Sessions[len(e.drive.Sessions)-1].ParentID}}
 	e.drive.Mu.Unlock()
-	e.expect(t, e.do(e.owner, "POST", "/api/photos/"+photoID+"/complete", []byte(`{"driveFileId":"file-1"}`)), http.StatusOK, "")
+	e.expect(t, e.do(e.owner, "POST", "/api/photos/"+photoID+"/complete", []byte(`{"driveFileId":"`+fileID+`"}`)), http.StatusOK, "")
 	return g.ID, photoID
 }
 

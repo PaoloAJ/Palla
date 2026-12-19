@@ -114,6 +114,7 @@ func serve() error {
 		Addr: cfg.ListenAddr,
 		Handler: httpapi.New(httpapi.Deps{Q: q, Sessions: sessions, SignIn: signIn, Web: webFS,
 			Galleries: galleries, Client: pages,
+			GalleryCookies: &auth.GalleryCookies{Key: cfg.CookieKey, Secure: cfg.SecureCookies()},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

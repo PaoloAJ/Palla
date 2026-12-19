@@ -199,18 +199,16 @@ func (q *Queries) GetReadyPhotoInGallery(ctx context.Context, arg GetReadyPhotoI
 }
 
 const getVisitorPhoto = `-- name: GetVisitorPhoto :one
-SELECT p.id, p.gallery_id, p.status, g.expires_at, g.password_hash
+SELECT p.id, p.status, g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at
 FROM photos p
 JOIN galleries g ON g.id = p.gallery_id
 WHERE p.id = $1
 `
 
 type GetVisitorPhotoRow struct {
-	ID           uuid.UUID
-	GalleryID    uuid.UUID
-	Status       string
-	ExpiresAt    *time.Time
-	PasswordHash *string
+	ID      uuid.UUID
+	Status  string
+	Gallery Gallery
 }
 
 func (q *Queries) GetVisitorPhoto(ctx context.Context, id uuid.UUID) (GetVisitorPhotoRow, error) {
@@ -218,10 +216,17 @@ func (q *Queries) GetVisitorPhoto(ctx context.Context, id uuid.UUID) (GetVisitor
 	var i GetVisitorPhotoRow
 	err := row.Scan(
 		&i.ID,
-		&i.GalleryID,
 		&i.Status,
-		&i.ExpiresAt,
-		&i.PasswordHash,
+		&i.Gallery.ID,
+		&i.Gallery.OwnerID,
+		&i.Gallery.Slug,
+		&i.Gallery.Title,
+		&i.Gallery.DriveFolderID,
+		&i.Gallery.PasswordHash,
+		&i.Gallery.Downloads,
+		&i.Gallery.ExpiresAt,
+		&i.Gallery.CoverPhotoID,
+		&i.Gallery.CreatedAt,
 	)
 	return i, err
 }

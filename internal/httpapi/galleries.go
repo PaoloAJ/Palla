@@ -265,7 +265,8 @@ func (d Deps) completePhoto(c *gin.Context) {
 // serveImg sends one web-sized copy of a ready photo. The ETag comes from the
 // photo, size and file modification time, so a re-upload invalidates caches.
 // The owner sees their own ready photos in any gallery state; anyone else gets
-// the visitor rules, and every refusal is the same 404.
+// the visitor rules (a password gallery needs its access cookie), and every
+// refusal is the same 404.
 func (d Deps) serveImg(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("photoId"))
 	if err != nil {
@@ -284,7 +285,7 @@ func (d Deps) serveImg(c *gin.Context) {
 		f, err = d.Galleries.OpenCopy(ctx, uid, id, size)
 	}
 	if !signedIn || errors.Is(err, gallery.ErrNotFound) {
-		f, err = d.Galleries.OpenVisitorCopy(ctx, id, size, time.Now())
+		f, err = d.Galleries.OpenVisitorCopy(ctx, id, size, time.Now(), d.viewerGate(c))
 	}
 	if err != nil {
 		localError(c, err)

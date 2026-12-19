@@ -3,6 +3,7 @@ package clientpage
 import (
 	"context"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,10 +20,12 @@ type fakeGalleries struct {
 	view gallery.PublicView
 	err  error
 	slug string
+	gate gallery.Gate
 }
 
-func (f *fakeGalleries) PublicGallery(_ context.Context, slug string, _ time.Time) (gallery.PublicView, error) {
+func (f *fakeGalleries) PublicGallery(_ context.Context, slug string, _ time.Time, gate gallery.Gate) (gallery.PublicView, error) {
 	f.slug = slug
+	f.gate = gate
 	return f.view, f.err
 }
 
@@ -51,14 +54,19 @@ func openView(title string, photos ...db.Photo) gallery.PublicView {
 	return v
 }
 
-func serve(t *testing.T, f *fakeGalleries, assets Assets, method string) *httptest.ResponseRecorder {
+func newPages(t *testing.T, f *fakeGalleries, assets Assets) *Pages {
 	t.Helper()
 	p, err := New(f, assets, "https://palla.example", func() time.Time { return time.Unix(0, 0) })
 	if err != nil {
 		t.Fatal(err)
 	}
+	return p
+}
+
+func serve(t *testing.T, f *fakeGalleries, assets Assets, method string) *httptest.ResponseRecorder {
+	t.Helper()
 	rec := httptest.NewRecorder()
-	p.Gallery(rec, httptest.NewRequest(method, "/g/abcdefghjkmn", nil), "abcdefghjkmn")
+	newPages(t, f, assets).Gallery(rec, httptest.NewRequest(method, "/g/abcdefghjkmn", nil), "abcdefghjkmn", Viewer{})
 	return rec
 }
 
@@ -237,7 +245,54 @@ func TestLockedGallery(t *testing.T) {
 		`type="password" name="password" autocomplete="current-password"`,
 		">View gallery</button>",
 	)
-	mustNotContain(t, body, "og:", "/img/")
+	mustNotContain(t, body, "og:", "/img/", `role="alert"`)
+}
+
+func TestGalleryPassesViewerGate(t *testing.T) {
+	f := &fakeGalleries{view: openView("Wedding")}
+	var asked bool
+	v := Viewer{Gate: func(db.Gallery) bool { asked = true; return true }}
+	newPages(t, f, built).Gallery(httptest.NewRecorder(), httptest.NewRequest("GET", "/g/abcdefghjkmn", nil), "abcdefghjkmn", v)
+	if f.gate == nil || !f.gate(db.Gallery{}) || !asked {
+		t.Error("Gallery did not pass the viewer's gate to PublicGallery")
+	}
+}
+
+func TestLockedWithMessage(t *testing.T) {
+	p := newPages(t, &fakeGalleries{}, built)
+	for _, tc := range []struct {
+		status  int
+		message string
+	}{
+		{http.StatusUnauthorized, "That password isn't right."},
+		{http.StatusTooManyRequests, "Too many attempts. Try again in a minute."},
+	} {
+		rec := httptest.NewRecorder()
+		p.Locked(rec, httptest.NewRequest("POST", "/g/abcdefghjkmn/unlock", nil), "abcdefghjkmn", "<b>Wedding", tc.status, tc.message)
+		checkCommon(t, rec, tc.status, "no-store")
+		body := rec.Body.String()
+		mustContain(t, body,
+			"<title>&lt;b&gt;Wedding</title>",
+			"<h1>&lt;b&gt;Wedding</h1>",
+			"This gallery is protected.",
+			`method="post" action="/g/abcdefghjkmn/unlock"`,
+			`<p class="error" role="alert">`+template.HTMLEscapeString(tc.message)+`</p>`,
+		)
+		mustNotContain(t, body, "og:", "/img/")
+	}
+}
+
+func TestRefusalPages(t *testing.T) {
+	p := newPages(t, &fakeGalleries{}, built)
+	rec := httptest.NewRecorder()
+	p.Expired(rec, httptest.NewRequest("POST", "/g/abcdefghjkmn/unlock", nil), "Wedding")
+	checkCommon(t, rec, http.StatusGone, "no-store")
+	mustContain(t, rec.Body.String(), "<h1>Wedding</h1>", "This gallery has expired.")
+
+	rec = httptest.NewRecorder()
+	p.NotFound(rec, httptest.NewRequest("POST", "/g/abcdefghjkmn/unlock", nil))
+	checkCommon(t, rec, http.StatusNotFound, "no-store")
+	mustContain(t, rec.Body.String(), "<h1>Gallery not found</h1>")
 }
 
 func TestExpiredGallery(t *testing.T) {

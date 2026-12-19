@@ -65,7 +65,7 @@ func TestPublicGalleryOpen(t *testing.T) {
 	addPhoto(t, f, g, "pending", false)
 	b := addPhoto(t, f, g, "b", true)
 
-	v, err := f.svc.PublicGallery(ctx, g.Slug, pubNow)
+	v, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestPublicGalleryCover(t *testing.T) {
 	pending := addPhoto(t, f, g, "pending", false)
 
 	setGallery(t, f, g, "cover_photo_id=$1", b.ID)
-	v, err := f.svc.PublicGallery(ctx, g.Slug, pubNow)
+	v, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestPublicGalleryCover(t *testing.T) {
 	}
 
 	setGallery(t, f, g, "cover_photo_id=$1", pending.ID)
-	v, err = f.svc.PublicGallery(ctx, g.Slug, pubNow)
+	v, err = f.svc.PublicGallery(ctx, g.Slug, pubNow, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestPublicGalleryCover(t *testing.T) {
 func TestPublicGalleryEmpty(t *testing.T) {
 	f := newFixture(t, "root-1", false)
 	g := newGallery(t, f)
-	v, err := f.svc.PublicGallery(context.Background(), g.Slug, pubNow)
+	v, err := f.svc.PublicGallery(context.Background(), g.Slug, pubNow, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestPublicGalleryEmpty(t *testing.T) {
 func TestPublicGalleryNotFound(t *testing.T) {
 	f := newFixture(t, "root-1", false)
 	for _, slug := range []string{"abcDEF123456", "../etc"} {
-		if _, err := f.svc.PublicGallery(context.Background(), slug, pubNow); !errors.Is(err, gallery.ErrNotFound) {
+		if _, err := f.svc.PublicGallery(context.Background(), slug, pubNow, nil); !errors.Is(err, gallery.ErrNotFound) {
 			t.Errorf("%q: err = %v, want ErrNotFound", slug, err)
 		}
 	}
@@ -135,7 +135,7 @@ func TestPublicGalleryExpired(t *testing.T) {
 	addPhoto(t, f, g, "a", true)
 
 	setGallery(t, f, g, "expires_at=$1", pubNow.Add(-time.Minute))
-	v, err := f.svc.PublicGallery(ctx, g.Slug, pubNow)
+	v, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, nil)
 	if !errors.Is(err, gallery.ErrExpired) {
 		t.Fatalf("err = %v, want ErrExpired", err)
 	}
@@ -144,18 +144,18 @@ func TestPublicGalleryExpired(t *testing.T) {
 	}
 
 	setGallery(t, f, g, "expires_at=$1", pubNow)
-	if _, err := f.svc.PublicGallery(ctx, g.Slug, pubNow); !errors.Is(err, gallery.ErrExpired) {
+	if _, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, nil); !errors.Is(err, gallery.ErrExpired) {
 		t.Errorf("expires exactly now: err = %v, want ErrExpired", err)
 	}
 
 	setGallery(t, f, g, "expires_at=$1", pubNow.Add(time.Minute))
-	if v, err = f.svc.PublicGallery(ctx, g.Slug, pubNow); err != nil || len(v.Photos) != 1 {
+	if v, err = f.svc.PublicGallery(ctx, g.Slug, pubNow, nil); err != nil || len(v.Photos) != 1 {
 		t.Errorf("future expiry: photos = %d, err = %v", len(v.Photos), err)
 	}
 
 	setGallery(t, f, g, "expires_at=$1", pubNow.Add(-time.Minute))
 	setGallery(t, f, g, "password_hash=$1", "x")
-	if _, err := f.svc.PublicGallery(ctx, g.Slug, pubNow); !errors.Is(err, gallery.ErrExpired) {
+	if _, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, nil); !errors.Is(err, gallery.ErrExpired) {
 		t.Errorf("expired and locked: err = %v, want ErrExpired", err)
 	}
 }
@@ -165,7 +165,7 @@ func TestPublicGalleryLocked(t *testing.T) {
 	g := newGallery(t, f)
 	addPhoto(t, f, g, "a", true)
 	setGallery(t, f, g, "password_hash=$1", "x")
-	v, err := f.svc.PublicGallery(context.Background(), g.Slug, pubNow)
+	v, err := f.svc.PublicGallery(context.Background(), g.Slug, pubNow, nil)
 	if !errors.Is(err, gallery.ErrLocked) {
 		t.Fatalf("err = %v, want ErrLocked", err)
 	}
@@ -185,25 +185,142 @@ func TestOpenVisitorCopy(t *testing.T) {
 		writeAll(t, f, f.owner.ID, p.ID)
 	}
 
-	file, err := f.svc.OpenVisitorCopy(ctx, ready.ID, media.Small, pubNow)
+	file, err := f.svc.OpenVisitorCopy(ctx, ready.ID, media.Small, pubNow, nil)
 	if err != nil {
 		t.Fatalf("ready photo: %v", err)
 	}
 	file.Close()
 
 	for name, id := range map[string]uuid.UUID{"uploading": pending.ID, "unknown": uuid.New(), "file deleted": gone.ID} {
-		if _, err := f.svc.OpenVisitorCopy(ctx, id, media.Small, pubNow); !errors.Is(err, gallery.ErrNotFound) {
+		if _, err := f.svc.OpenVisitorCopy(ctx, id, media.Small, pubNow, nil); !errors.Is(err, gallery.ErrNotFound) {
 			t.Errorf("%s: err = %v, want ErrNotFound", name, err)
 		}
 	}
 
 	setGallery(t, f, g, "expires_at=$1", pubNow.Add(-time.Minute))
-	if _, err := f.svc.OpenVisitorCopy(ctx, ready.ID, media.Small, pubNow); !errors.Is(err, gallery.ErrNotFound) {
+	if _, err := f.svc.OpenVisitorCopy(ctx, ready.ID, media.Small, pubNow, nil); !errors.Is(err, gallery.ErrNotFound) {
 		t.Errorf("expired: err = %v, want ErrNotFound", err)
 	}
 	setGallery(t, f, g, "expires_at=$1", nil)
 	setGallery(t, f, g, "password_hash=$1", "x")
-	if _, err := f.svc.OpenVisitorCopy(ctx, ready.ID, media.Small, pubNow); !errors.Is(err, gallery.ErrNotFound) {
+	if _, err := f.svc.OpenVisitorCopy(ctx, ready.ID, media.Small, pubNow, nil); !errors.Is(err, gallery.ErrNotFound) {
 		t.Errorf("locked: err = %v, want ErrNotFound", err)
+	}
+}
+
+// gate returns a gate with a fixed answer that records the galleries it saw.
+func gate(answer bool, seen *[]uuid.UUID) gallery.Gate {
+	return func(g db.Gallery) bool {
+		*seen = append(*seen, g.ID)
+		return answer
+	}
+}
+
+func TestPublicGalleryGate(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	ctx := context.Background()
+	g := newGallery(t, f)
+	a := addPhoto(t, f, g, "a", true)
+
+	// An open gallery ignores the gate.
+	var seen []uuid.UUID
+	if v, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, gate(false, &seen)); err != nil || len(v.Photos) != 1 {
+		t.Fatalf("open, gate false: photos = %d, err = %v", len(v.Photos), err)
+	}
+
+	setGallery(t, f, g, "password_hash=$1", "x")
+	if _, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, gate(false, &seen)); !errors.Is(err, gallery.ErrLocked) {
+		t.Errorf("password, gate false: err = %v, want ErrLocked", err)
+	}
+	seen = nil
+	v, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, gate(true, &seen))
+	if err != nil || len(v.Photos) != 1 || v.Photos[0].ID != a.ID {
+		t.Fatalf("password, gate true: photos = %+v, err = %v", v.Photos, err)
+	}
+	if len(seen) != 1 || seen[0] != g.ID {
+		t.Errorf("gate saw %v, want [%v]", seen, g.ID)
+	}
+
+	// Expired still wins over the gate.
+	setGallery(t, f, g, "expires_at=$1", pubNow.Add(-time.Minute))
+	if _, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, gate(true, &seen)); !errors.Is(err, gallery.ErrExpired) {
+		t.Errorf("expired, gate true: err = %v, want ErrExpired", err)
+	}
+}
+
+func TestOpenVisitorCopyGate(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	ctx := context.Background()
+	g := newGallery(t, f)
+	ready := addPhoto(t, f, g, "ready", true)
+	pending := addPhoto(t, f, g, "pending", false)
+	writeAll(t, f, f.owner.ID, ready.ID)
+	writeAll(t, f, f.owner.ID, pending.ID)
+
+	var seen []uuid.UUID
+	open := func(id uuid.UUID, answer bool) error {
+		file, err := f.svc.OpenVisitorCopy(ctx, id, media.Small, pubNow, gate(answer, &seen))
+		if err == nil {
+			file.Close()
+		}
+		return err
+	}
+
+	if err := open(ready.ID, false); err != nil {
+		t.Errorf("open gallery, gate false: %v", err)
+	}
+
+	setGallery(t, f, g, "password_hash=$1", "x")
+	if err := open(ready.ID, false); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("password, gate false: err = %v, want ErrNotFound", err)
+	}
+	seen = nil
+	if err := open(ready.ID, true); err != nil {
+		t.Errorf("password, gate true: %v", err)
+	}
+	if len(seen) != 1 || seen[0] != g.ID {
+		t.Errorf("gate saw %v, want [%v]", seen, g.ID)
+	}
+	if err := open(pending.ID, true); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("uploading, gate true: err = %v, want ErrNotFound", err)
+	}
+
+	setGallery(t, f, g, "expires_at=$1", pubNow.Add(-time.Minute))
+	if err := open(ready.ID, true); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("expired, gate true: err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestCheckGalleryPassword(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	ctx := context.Background()
+	g := newGallery(t, f)
+
+	if _, err := f.svc.CheckGalleryPassword(ctx, g.Slug, "anything", pubNow); !errors.Is(err, gallery.ErrInvalid) {
+		t.Errorf("no password set: err = %v, want ErrInvalid", err)
+	}
+
+	pw := "correct horse"
+	if _, err := f.svc.UpdateSettings(ctx, f.owner.ID, g.ID, gallery.SettingsPatch{Password: gallery.Optional[string]{Set: true, Value: &pw}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.CheckGalleryPassword(ctx, g.Slug, pw, pubNow)
+	if err != nil || got.ID != g.ID || got.PasswordHash == nil {
+		t.Fatalf("right password: gallery = %v, err = %v", got.ID, err)
+	}
+	for _, wrong := range []string{"", "correct horse ", "Correct horse"} {
+		if _, err := f.svc.CheckGalleryPassword(ctx, g.Slug, wrong, pubNow); !errors.Is(err, gallery.ErrInvalid) {
+			t.Errorf("%q: err = %v, want ErrInvalid", wrong, err)
+		}
+	}
+	for _, slug := range []string{"abcDEF123456", "../etc"} {
+		if _, err := f.svc.CheckGalleryPassword(ctx, slug, pw, pubNow); !errors.Is(err, gallery.ErrNotFound) {
+			t.Errorf("slug %q: err = %v, want ErrNotFound", slug, err)
+		}
+	}
+
+	setGallery(t, f, g, "expires_at=$1", pubNow)
+	if _, err := f.svc.CheckGalleryPassword(ctx, g.Slug, pw, pubNow); !errors.Is(err, gallery.ErrExpired) {
+		t.Errorf("expired: err = %v, want ErrExpired", err)
 	}
 }

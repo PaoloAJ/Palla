@@ -23,7 +23,7 @@ WHERE gallery_id = $1 AND status = 'ready'
 ORDER BY position, created_at;
 
 -- name: GetVisitorPhoto :one
-SELECT p.id, p.gallery_id, p.status, g.expires_at, g.password_hash
+SELECT p.id, p.status, sqlc.embed(g)
 FROM photos p
 JOIN galleries g ON g.id = p.gallery_id
 WHERE p.id = $1;

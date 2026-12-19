@@ -26,12 +26,14 @@ import (
 var jpegBody = []byte{0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3}
 
 type env struct {
-	h      http.Handler
-	tx     pgx.Tx
-	drive  *gallerytest.FakeDrive
-	tokens *gallerytest.FakeTokens
-	owner  *http.Cookie
-	other  *http.Cookie
+	h       http.Handler
+	svc     *gallery.Service
+	ownerID uuid.UUID
+	tx      pgx.Tx
+	drive   *gallerytest.FakeDrive
+	tokens  *gallerytest.FakeTokens
+	owner   *http.Cookie
+	other   *http.Cookie
 }
 
 func newEnv(t *testing.T) *env {
@@ -43,10 +45,14 @@ func newEnv(t *testing.T) *env {
 	tokens := &gallerytest.FakeTokens{Token: "tok"}
 	store := &media.Store{Dir: t.TempDir()}
 
+	var ownerID uuid.UUID
 	login := func(sub string, withRoot bool) *http.Cookie {
 		u, err := q.UpsertUser(ctx, db.UpsertUserParams{GoogleSub: sub, Email: sub + "@example.com", Name: sub})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if sub == "owner" {
+			ownerID = u.ID
 		}
 		if withRoot {
 			if err := q.UpsertCredential(ctx, db.UpsertCredentialParams{UserID: u.ID, RefreshToken: []byte("x")}); err != nil {
@@ -66,12 +72,15 @@ func newEnv(t *testing.T) *env {
 	e := &env{drive: drive, tokens: tokens, tx: tx}
 	e.owner = login("owner", true)
 	e.other = login("other", false)
+	e.ownerID = ownerID
 	svc := &gallery.Service{Q: q, Tokens: tokens, Drive: drive, Media: store, RootName: "Palla"}
+	e.svc = svc
 	pages, err := clientpage.New(svc, clientpage.Assets{Dev: true}, "https://palla.example", time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.h = New(Deps{Q: q, Sessions: s, Galleries: svc, Client: pages})
+	cookies := &auth.GalleryCookies{Key: []byte("0123456789abcdef0123456789abcdef")}
+	e.h = New(Deps{Q: q, Sessions: s, Galleries: svc, Client: pages, GalleryCookies: cookies})
 	return e
 }
 
@@ -384,9 +393,10 @@ func TestCompleteRejectsFileOfAnotherPhoto(t *testing.T) {
 	second := e.register(t, g.ID)
 	e.putAll(t, second)
 	e.drive.Mu.Lock()
-	e.drive.Files["file-1"] = google.FileInfo{ID: "file-1", Size: 1000, Parents: []string{e.drive.Sessions[len(e.drive.Sessions)-1].ParentID}}
+	used := "file-" + first // the Drive file readyPhoto completed the first photo with
+	e.drive.Files[used] = google.FileInfo{ID: used, Size: 1000, Parents: []string{e.drive.Sessions[len(e.drive.Sessions)-1].ParentID}}
 	e.drive.Mu.Unlock()
-	e.expect(t, e.do(e.owner, "POST", "/api/photos/"+second+"/complete", []byte(`{"driveFileId":"file-1"}`)), http.StatusConflict, "upload_incomplete")
+	e.expect(t, e.do(e.owner, "POST", "/api/photos/"+second+"/complete", []byte(`{"driveFileId":"`+used+`"}`)), http.StatusConflict, "upload_incomplete")
 }
 
 func (e *env) dbPhoto(t *testing.T, galleryID string, status string) string {

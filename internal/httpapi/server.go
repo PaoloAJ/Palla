@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -23,6 +24,8 @@ type Deps struct {
 	Web       fs.FS
 	Galleries *gallery.Service
 	Client    *clientpage.Pages
+	// GalleryCookies is required whenever Client is set.
+	GalleryCookies *auth.GalleryCookies
 }
 
 // New returns the root handler.
@@ -64,11 +67,15 @@ func New(d Deps) http.Handler {
 	// same 404.
 	engine.GET("/img/:photoId/:size", optionalUser(d.Sessions), d.serveImg)
 
-	// Client gallery pages, rendered on the server.
+	// Client gallery pages, rendered on the server. The owner's session lets
+	// them past their own gallery's password.
 	if d.Client != nil {
-		page := func(c *gin.Context) { d.Client.Gallery(c.Writer, c.Request, c.Param("slug")) }
-		engine.GET("/g/:slug", page)
-		engine.HEAD("/g/:slug", page)
+		client := engine.Group("/g/:slug", optionalUser(d.Sessions))
+		client.GET("", d.galleryPage)
+		client.HEAD("", d.galleryPage)
+		client.POST("/unlock", d.unlock(newUnlockLimiter(time.Now)))
+		client.GET("/unlock", d.unlockGet)
+		client.HEAD("/unlock", d.unlockGet)
 	}
 
 	engine.NoMethod(func(c *gin.Context) {

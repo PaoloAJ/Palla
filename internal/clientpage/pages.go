@@ -22,7 +22,13 @@ var templateFiles embed.FS
 
 // Galleries is the part of gallery.Service the pages use.
 type Galleries interface {
-	PublicGallery(ctx context.Context, slug string, now time.Time) (gallery.PublicView, error)
+	PublicGallery(ctx context.Context, slug string, now time.Time, gate gallery.Gate) (gallery.PublicView, error)
+}
+
+// Viewer is what the caller knows about who is asking. Gate says whether
+// they may enter a password-protected gallery (owner or access cookie).
+type Viewer struct {
+	Gate gallery.Gate
 }
 
 // Pages renders the client gallery pages.
@@ -60,6 +66,7 @@ type page struct {
 	Count  string
 	Tiles  []tile
 	Owner  string
+	Error  string
 }
 
 type preview struct {
@@ -80,23 +87,39 @@ type tile struct {
 }
 
 // Gallery serves GET and HEAD /g/:slug.
-func (p *Pages) Gallery(w http.ResponseWriter, r *http.Request, slug string) {
-	view, err := p.g.PublicGallery(r.Context(), slug, p.now())
-	data := page{Assets: p.assets, Title: view.Gallery.Title, Slug: view.Gallery.Slug}
+func (p *Pages) Gallery(w http.ResponseWriter, r *http.Request, slug string, v Viewer) {
+	view, err := p.g.PublicGallery(r.Context(), slug, p.now(), v.Gate)
 	switch {
 	case err == nil:
+		data := page{Assets: p.assets, Title: view.Gallery.Title, Slug: view.Gallery.Slug}
 		p.open(&data, view)
 		p.render(w, r, "gallery", http.StatusOK, "private, no-cache", data)
 	case errors.Is(err, gallery.ErrLocked):
-		p.render(w, r, "locked", http.StatusOK, "no-store", data)
+		p.Locked(w, r, view.Gallery.Slug, view.Gallery.Title, http.StatusOK, "")
 	case errors.Is(err, gallery.ErrExpired):
-		p.render(w, r, "expired", http.StatusGone, "no-store", data)
+		p.Expired(w, r, view.Gallery.Title)
 	case errors.Is(err, gallery.ErrNotFound):
-		p.render(w, r, "notfound", http.StatusNotFound, "no-store", page{Assets: p.assets, Title: "Gallery not found"})
+		p.NotFound(w, r)
 	default:
 		slog.Error("public gallery", "slug", slug, "err", err)
 		failed(w)
 	}
+}
+
+// Locked renders the password page. message, when set, says why the last
+// attempt failed.
+func (p *Pages) Locked(w http.ResponseWriter, r *http.Request, slug, title string, status int, message string) {
+	p.render(w, r, "locked", status, "no-store", page{Assets: p.assets, Title: title, Slug: slug, Error: message})
+}
+
+// Expired renders the page for a gallery past its expiry date.
+func (p *Pages) Expired(w http.ResponseWriter, r *http.Request, title string) {
+	p.render(w, r, "expired", http.StatusGone, "no-store", page{Assets: p.assets, Title: title})
+}
+
+// NotFound renders the page for a link that matches no gallery.
+func (p *Pages) NotFound(w http.ResponseWriter, r *http.Request) {
+	p.render(w, r, "notfound", http.StatusNotFound, "no-store", page{Assets: p.assets, Title: "Gallery not found"})
 }
 
 func (p *Pages) open(data *page, view gallery.PublicView) {
@@ -157,6 +180,9 @@ func (p *Pages) render(w http.ResponseWriter, r *http.Request, name string, stat
 		w.Write(buf.Bytes())
 	}
 }
+
+// Failed answers a request the server couldn't handle.
+func (p *Pages) Failed(w http.ResponseWriter) { failed(w) }
 
 func failed(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
