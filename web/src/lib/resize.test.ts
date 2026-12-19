@@ -11,6 +11,12 @@ describe('fitWithin', () => {
   it('never upscales', () => {
     expect(fitWithin(300, 200, 400)).toEqual({ width: 300, height: 200 })
   })
+  // A canvas with a zero edge can't be encoded, so a very thin panorama or
+  // strip would fail to upload. The short edge never drops below 1px.
+  it('keeps at least one pixel on the short edge', () => {
+    expect(fitWithin(10000, 10, 400)).toEqual({ width: 400, height: 1 })
+    expect(fitWithin(8, 20000, 1600)).toEqual({ width: 1, height: 1600 })
+  })
 })
 
 describe('makeCopies', () => {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -35,6 +36,12 @@ type PhotoInput struct {
 func (in PhotoInput) validate() error {
 	if n := len(in.Filename); n < 1 || n > maxFilenameBytes {
 		return fmt.Errorf("%w: filename must be 1-%d bytes", ErrInvalid, maxFilenameBytes)
+	}
+	// Only NUL is refused: no real file is named with it, and Postgres rejects
+	// it. Other control characters are legal in macOS and Linux filenames, and
+	// the original keeps its name in Drive.
+	if strings.ContainsRune(in.Filename, 0) {
+		return fmt.Errorf("%w: filename contains NUL", ErrInvalid)
 	}
 	if in.Width < 1 || in.Width > maxDimension || in.Height < 1 || in.Height > maxDimension {
 		return fmt.Errorf("%w: dimensions must be 1-%d", ErrInvalid, maxDimension)
