@@ -193,9 +193,24 @@ func TestUnlockGetRedirects(t *testing.T) {
 	expectPage(t, e.do(nil, "GET", "/g/bad-slug/unlock", nil), http.StatusNotFound, notFoundText)
 }
 
+// The right password followed by padding past the cap is refused: the capped
+// body isn't parsed, so the password is never seen. Without the cap this
+// would unlock.
 func TestUnlockBodyLimit(t *testing.T) {
 	e := newEnv(t)
 	_, slug, _ := e.passwordGallery(t)
-	rec := e.unlock(nil, slug, strings.Repeat("a", 8<<10))
+	body := url.Values{"password": {galleryPassword}}.Encode() + "&pad=" + strings.Repeat("a", maxUnlockBody)
+	rec := e.do(nil, "POST", "/g/"+slug+"/unlock", []byte(body), "Content-Type", "application/x-www-form-urlencoded")
 	expectPage(t, rec, http.StatusUnauthorized, wrongText)
+	if len(rec.Result().Cookies()) != 0 {
+		t.Errorf("oversized body set cookies %v", rec.Header()["Set-Cookie"])
+	}
+
+	// Just under the cap still unlocks.
+	body = url.Values{"password": {galleryPassword}}.Encode() + "&pad="
+	body += strings.Repeat("a", maxUnlockBody-len(body))
+	rec = e.do(nil, "POST", "/g/"+slug+"/unlock", []byte(body), "Content-Type", "application/x-www-form-urlencoded")
+	if rec.Code != http.StatusSeeOther {
+		t.Errorf("body at the cap: status = %d, want 303", rec.Code)
+	}
 }
