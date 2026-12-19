@@ -32,9 +32,11 @@ func New(d Deps) http.Handler {
 	engine.Use(gin.Recovery())
 	engine.HandleMethodNotAllowed = true
 
-	engine.GET("/healthz", func(c *gin.Context) {
+	healthz := func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
+	}
+	engine.GET("/healthz", healthz)
+	engine.HEAD("/healthz", healthz) // uptime monitors often probe with HEAD
 
 	// Photographer sign-in. The handlers are plain net/http functions, so the
 	// google package doesn't depend on Gin.

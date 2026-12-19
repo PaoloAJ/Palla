@@ -73,3 +73,66 @@ func TestUnknownRoutesAndMethodsAreJSON(t *testing.T) {
 		}
 	}
 }
+
+// After a deploy, an open tab may ask for a hashed asset that no longer exists.
+// Answering with index.html (as text/html, 200) makes the browser refuse the
+// module and leaves a blank page; a 404 lets it fail cleanly.
+func TestSPAMissingAssetIs404(t *testing.T) {
+	h := New(Deps{Web: fstest.MapFS{
+		"index.html":          {Data: []byte("<title>Palla</title>")},
+		"assets/index-new.js": {Data: []byte("new")},
+	}})
+	for _, method := range []string{"GET", "HEAD"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(method, "/assets/index-old.js", nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s missing asset: status = %d, want 404", method, rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), "<title>") {
+			t.Errorf("%s missing asset: served index.html", method)
+		}
+	}
+}
+
+// Vite content-hashes everything under assets/, so those files can be cached
+// forever; index.html must always be revalidated so new deploys are picked up.
+func TestSPACacheHeaders(t *testing.T) {
+	h := New(Deps{Web: fstest.MapFS{
+		"index.html":           {Data: []byte("<title>Palla</title>")},
+		"assets/index-abc.js":  {Data: []byte("js")},
+		"assets/index-abc.css": {Data: []byte("css")},
+	}})
+	for path, want := range map[string]string{
+		"/assets/index-abc.js":  "public, max-age=31536000, immutable",
+		"/assets/index-abc.css": "public, max-age=31536000, immutable",
+		"/":                     "no-cache",
+		"/galleries/abc":        "no-cache",
+		"/index.html":           "no-cache",
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s: status %d", path, rec.Code)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != want {
+			t.Errorf("GET %s: Cache-Control = %q, want %q", path, got, want)
+		}
+	}
+}
+
+// Paths that try to climb out of the web root never reach anything but the app.
+func TestSPATraversal(t *testing.T) {
+	h := New(Deps{Web: fstest.MapFS{
+		"index.html": {Data: []byte("<title>Palla</title>")},
+	}})
+	for _, path := range []string{"/../go.mod", "/assets/../../go.mod", "/%2e%2e/go.mod", "/..%2fgo.mod"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/", nil)
+		req.URL.Path = path
+		req.URL.RawPath = ""
+		h.ServeHTTP(rec, req)
+		if strings.Contains(rec.Body.String(), "module palla") {
+			t.Errorf("GET %s leaked a file outside the web root", path)
+		}
+	}
+}

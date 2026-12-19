@@ -40,8 +40,17 @@ func spa(web fs.FS) gin.HandlerFunc {
 				if strings.HasPrefix(name, "assets/") {
 					// Vite puts a content hash in every file name under assets/.
 					c.Header("Cache-Control", "public, max-age=31536000, immutable")
+				} else {
+					c.Header("Cache-Control", "no-cache")
 				}
 				http.ServeFileFS(c.Writer, r, web, name) // sets its own status
+				return
+			}
+			// A missing hashed asset (e.g. an old build's, requested by a tab
+			// opened before a deploy) must 404: index.html in its place would
+			// be refused as a script and leave a blank page.
+			if strings.HasPrefix(name, "assets/") {
+				abortJSON(c, http.StatusNotFound, "not_found")
 				return
 			}
 		}

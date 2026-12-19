@@ -25,6 +25,7 @@ type signInFixture struct {
 	tokenHits      atomic.Int32
 	creates        atomic.Int32
 	usable         atomic.Bool
+	folderGone     atomic.Bool  // the stored root folder was deleted for good (Drive 404)
 	tokenStatus    atomic.Int32 // non-zero: the token endpoint fails with this status
 	createStatus   atomic.Int32 // non-zero: folder creation fails with this status
 	userinfoStatus atomic.Int32 // non-zero: userinfo fails with this status
@@ -98,6 +99,11 @@ func newSignInFixture(t *testing.T) *signInFixture {
 	})
 	google.HandleFunc("GET /drive/v3/files/{id}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if f.folderGone.Load() {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":404,"message":"File not found","errors":[{"reason":"notFound"}]}}`))
+			return
+		}
 		fmt.Fprintf(w, `{"id":%q,"trashed":%v}`, r.PathValue("id"), !f.usable.Load())
 	})
 	srv := httptest.NewServer(google)
@@ -456,5 +462,73 @@ func TestCallbackEmailChangeKeepsAccount(t *testing.T) {
 	}
 	if f.creates.Load() != 1 {
 		t.Errorf("CreateFolder called %d times, want 1", f.creates.Load())
+	}
+}
+
+// Review Focus 5, "gone" half: the photographer emptied the trash, so Drive
+// answers 404 for the stored folder. Sign-in creates and stores a new one.
+func TestCallbackRootFolderDeleted(t *testing.T) {
+	f := newSignInFixture(t)
+	f.signIn(t)
+	f.folderGone.Store(true)
+	rec := f.signIn(t)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/" {
+		t.Fatalf("got %d → %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if f.creates.Load() != 2 {
+		t.Errorf("CreateFolder called %d times, want 2", f.creates.Load())
+	}
+	if id := f.credential(t).RootFolderID; id == nil || *id != "folder-2" {
+		t.Errorf("RootFolderID = %v, want folder-2", id)
+	}
+}
+
+// An empty state cookie must never match an empty state parameter.
+func TestCallbackEmptyStateRejected(t *testing.T) {
+	f := newSignInFixture(t)
+	for name, tc := range map[string]struct {
+		query  string
+		cookie *http.Cookie
+	}{
+		"empty cookie, empty param":  {"code=abc&state=", &http.Cookie{Name: "palla_oauth_state", Value: ""}},
+		"empty cookie, no param":     {"code=abc", &http.Cookie{Name: "palla_oauth_state", Value: ""}},
+		"real cookie, missing param": {"code=abc", f.start(t)},
+	} {
+		rec := f.callback(tc.query, tc.cookie)
+		if rec.Code != http.StatusBadRequest || rec.Body.String() != "{\"error\":\"invalid_state\"}\n" {
+			t.Errorf("%s: got %d %q", name, rec.Code, rec.Body.String())
+		}
+	}
+	if f.tokenHits.Load() != 0 {
+		t.Error("code was exchanged despite a bad state")
+	}
+}
+
+// Over https the state cookie must carry Secure, like the session cookie.
+func TestStateCookieSecure(t *testing.T) {
+	f := newSignInFixture(t)
+	for _, secure := range []bool{true, false} {
+		f.s.Secure = secure
+		if c := f.start(t); c.Secure != secure {
+			t.Errorf("Secure=%v: state cookie Secure = %v", secure, c.Secure)
+		}
+	}
+}
+
+// PUBLIC_URL is often written with a trailing slash; the redirect URI must
+// still match the one registered with Google exactly.
+func TestNewOAuthConfigRedirect(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://gallery.example.com":  "https://gallery.example.com/auth/google/callback",
+		"https://gallery.example.com/": "https://gallery.example.com/auth/google/callback",
+		"http://localhost:5173":        "http://localhost:5173/auth/google/callback",
+	} {
+		c := NewOAuthConfig("id", "secret", in)
+		if c.RedirectURL != want {
+			t.Errorf("NewOAuthConfig(%q).RedirectURL = %q, want %q", in, c.RedirectURL, want)
+		}
+		if got := strings.Join(c.Scopes, " "); got != "openid email profile https://www.googleapis.com/auth/drive.file" {
+			t.Errorf("scopes = %q", got)
+		}
 	}
 }
