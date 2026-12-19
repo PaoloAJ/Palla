@@ -102,6 +102,9 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	if assets.Dev {
+		slog.Warn("web app is not built; client pages will load their script and styles from the Vite dev server")
+	}
 	pages, err := clientpage.New(galleries, assets, cfg.PublicURL.String(), time.Now)
 	if err != nil {
 		return err

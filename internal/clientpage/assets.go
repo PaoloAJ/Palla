@@ -36,7 +36,7 @@ func LoadAssets(web fs.FS) (Assets, error) {
 		if _, err := fs.Stat(web, "index.html"); errors.Is(err, fs.ErrNotExist) {
 			return Assets{Dev: true}, nil
 		}
-		return Assets{}, errors.New("web build has no manifest")
+		return Assets{}, errors.New("web build has no manifest; run cd web && npm run build")
 	}
 	if err != nil {
 		return Assets{}, fmt.Errorf("read manifest: %w", err)

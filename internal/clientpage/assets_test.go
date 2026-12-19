@@ -56,8 +56,9 @@ func TestLoadAssetsDevWhenUnbuilt(t *testing.T) {
 
 func TestLoadAssetsIndexWithoutManifest(t *testing.T) {
 	_, err := LoadAssets(fstest.MapFS{"index.html": {Data: []byte("<title>Palla</title>")}})
-	if err == nil || !strings.Contains(err.Error(), "web build has no manifest") {
-		t.Errorf("err = %v, want web build has no manifest", err)
+	want := "web build has no manifest; run cd web && npm run build"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want %s", err, want)
 	}
 }
 

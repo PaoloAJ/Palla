@@ -55,8 +55,10 @@ func New(d Deps) http.Handler {
 	api.PUT("/photos/:id/sizes/:size", d.putSize)
 	api.POST("/photos/:id/complete", d.completePhoto)
 
-	// Web-sized copies sit outside /api so <img> tags can use them; the session
-	// cookie still guards them.
+	// Web-sized copies sit outside /api so <img> tags can use them. Owners see
+	// their own ready photos; anyone else, including a request with an invalid
+	// session, goes through the gallery visitor check. Every refusal is the
+	// same 404.
 	engine.GET("/img/:photoId/:size", optionalUser(d.Sessions), d.serveImg)
 
 	// Client gallery pages, rendered on the server.

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && node scripts/check-size.mjs && touch dist/.gitkeep",
+    "build": "tsc -b && vite build && touch dist/.gitkeep && node scripts/check-size.mjs",
     "test": "vitest"
   },
   "dependencies": {
