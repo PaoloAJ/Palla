@@ -1,6 +1,6 @@
 # Palla — Architecture
 
-Status: foundation / pre-code. This document is the source of truth for how v1 is built. Update it when a decision changes.
+Status: milestone 1 built (sign-in, Drive client, upload spike). This document is the source of truth for how v1 is built. Update it when a decision changes.
 
 ## 1. Intent
 
@@ -229,7 +229,7 @@ For each dropped file, the browser runs up to 3 files in parallel:
 
 A scheduled job deletes `uploading` rows older than 24 h along with their media files.
 
-*To verify in the first spike:* direct browser upload to a Drive resumable session URL (CORS behaviour). Fallback: send originals through the server (browser → server → Drive, streamed, not buffered) and resize them there. That costs server bandwidth in both directions but removes the browser-side dependency.
+*Verified 2026-12-18 (Chrome, Safari):* the browser uploads straight to a Drive resumable session URL with no CORS errors, and an interrupted upload resumes from the last acknowledged byte. The fallback (originals streamed through the server and resized there) is not needed.
 
 Errors to surface clearly: Drive storage full (`storageQuotaExceeded`), revoked access, unsupported file type.
 

@@ -4,7 +4,7 @@ Client photo galleries for photographers, with the originals stored in **your ow
 
 Share a gallery link with a client. They browse a fast photo grid, pick favorites, and download full-resolution photos. You don't pay for gallery storage, because the originals live in your Drive.
 
-> **Status:** foundation. Architecture is defined; no application code yet.
+> **Status:** milestone 1 done: Google sign-in, the Drive connection and direct browser-to-Drive uploads work locally. Galleries are next.
 > See [docs/architecture.md](docs/architecture.md).
 
 ## What v1 does
@@ -45,7 +45,7 @@ deploy/                systemd units, cloudflared config, env example
 scripts/               server setup, deploy, backup
 ```
 
-## Local development on macOS (planned)
+## Local development on macOS
 
 No Docker needed.
 
