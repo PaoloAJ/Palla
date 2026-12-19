@@ -19,6 +19,8 @@ export default function ErrorMessage({ code, fallback = 'Upload failed.' }: { co
           Your session has expired. <a href="/auth/google">Sign in again</a>
         </span>
       )
+    case 'invalid_request':
+      return <span role="alert">Check the values and try again.</span>
     default:
       return <span role="alert">{fallback}</span>
   }

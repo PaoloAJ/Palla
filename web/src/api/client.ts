@@ -1,4 +1,4 @@
-import type { Gallery, Me, Photo, SizeName } from './types'
+import type { Gallery, Me, Photo, SizeName, VisitorPicks } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -86,7 +86,50 @@ async function completePhoto(photoId: string, driveFileId: string): Promise<Phot
   return (await res.json()) as Photo
 }
 
-export const api = { me, logout, listGalleries, createGallery, getGallery, registerPhoto, putSize, completePhoto }
+export type SettingsPatch = {
+  password?: string | null
+  downloads?: boolean
+  expiresAt?: string | null
+  coverPhotoId?: string | null
+}
+
+async function updateSettings(id: string, patch: SettingsPatch): Promise<Gallery> {
+  const res = await request(`/api/galleries/${id}`, sendJSON('PATCH', patch))
+  return (await res.json()) as Gallery
+}
+
+async function galleryFavorites(id: string): Promise<VisitorPicks[]> {
+  const res = await request(`/api/galleries/${id}/favorites`)
+  return ((await res.json()) as { visitors: VisitorPicks[] }).visitors
+}
+
+async function deleteGallery(id: string): Promise<void> {
+  await request(`/api/galleries/${id}`, { method: 'DELETE' })
+}
+
+async function deletePhoto(id: string): Promise<void> {
+  await request(`/api/photos/${id}`, { method: 'DELETE' })
+}
+
+async function deleteAccount(confirmEmail: string): Promise<void> {
+  await request('/api/me', sendJSON('DELETE', { confirm: confirmEmail }))
+}
+
+export const api = {
+  me,
+  logout,
+  listGalleries,
+  createGallery,
+  getGallery,
+  registerPhoto,
+  putSize,
+  completePhoto,
+  updateSettings,
+  galleryFavorites,
+  deleteGallery,
+  deletePhoto,
+  deleteAccount,
+}
 
 export function errorCode(err: unknown): string {
   return err instanceof ApiError ? err.code : 'unknown'

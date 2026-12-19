@@ -18,3 +18,5 @@ export type Photo = {
   status: 'ready' | 'missing'
 }
 export type SizeName = 's' | 'm' | 'l'
+
+export type VisitorPicks = { email: string; since: string; photos: { id: string; filename: string }[] }

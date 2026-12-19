@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Me } from '../api/types'
 import ThemeControl from '../components/ThemeControl'
@@ -49,6 +49,7 @@ export default function Home() {
         {me !== null && (
           <>
             <p className="app-header-user">Signed in as {me.email}</p>
+            <Link to="/account">Account</Link>
             <button className="text-button" onClick={signOut}>
               Sign out
             </button>
