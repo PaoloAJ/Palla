@@ -18,8 +18,10 @@ import (
 	"palla/internal/auth"
 	"palla/internal/config"
 	"palla/internal/db"
+	"palla/internal/gallery"
 	"palla/internal/google"
 	"palla/internal/httpapi"
+	"palla/internal/media"
 	"palla/web"
 )
 
@@ -82,6 +84,15 @@ func serve() error {
 		Secure:      cfg.SecureCookies(),
 	}
 
+	store := &media.Store{Dir: cfg.MediaDir}
+	galleries := &gallery.Service{
+		Q:        q,
+		Tokens:   &google.Tokens{Q: q, Key: cfg.TokenKey, OAuth: signIn.OAuth},
+		Drive:    drive,
+		Media:    store,
+		RootName: cfg.DriveRootName,
+	}
+
 	webFS, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
 		return err
@@ -90,9 +101,7 @@ func serve() error {
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
 		Handler: httpapi.New(httpapi.Deps{Q: q, Sessions: sessions, SignIn: signIn, Web: webFS,
-			Tokens:    &google.Tokens{Q: q, Key: cfg.TokenKey, OAuth: signIn.OAuth},
-			Drive:     drive,
-			DevRoutes: cfg.DevRoutes,
+			Galleries: galleries, Media: store,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

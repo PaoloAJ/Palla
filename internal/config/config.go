@@ -18,7 +18,6 @@ type Config struct {
 	DriveRootName      string
 	TokenKey           []byte
 	CookieKey          []byte
-	DevRoutes          bool
 }
 
 // SecureCookies reports whether cookies should carry the Secure flag.
@@ -68,7 +67,6 @@ func Load(getenv func(string) string) (Config, error) {
 		DriveRootName:      withDefault("DRIVE_ROOT_NAME", "Palla"),
 		TokenKey:           key("TOKEN_ENCRYPTION_KEY", 32, 0),
 		CookieKey:          key("COOKIE_SIGNING_KEY", 0, 32),
-		DevRoutes:          getenv("DEV_ROUTES") == "1",
 	}
 	if raw := require("PUBLIC_URL"); raw != "" {
 		u, err := url.Parse(raw)

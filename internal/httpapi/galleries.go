@@ -1,0 +1,240 @@
+package httpapi
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	"palla/internal/db"
+	"palla/internal/gallery"
+	"palla/internal/google"
+	"palla/internal/media"
+)
+
+// maxSizeBody caps one web-sized copy upload.
+const maxSizeBody = 15 << 20
+
+type galleryJSON struct {
+	ID         string    `json:"id"`
+	Slug       string    `json:"slug"`
+	Title      string    `json:"title"`
+	CreatedAt  time.Time `json:"createdAt"`
+	PhotoCount int64     `json:"photoCount"`
+}
+
+type photoJSON struct {
+	ID       string     `json:"id"`
+	Filename string     `json:"filename"`
+	Width    int32      `json:"width"`
+	Height   int32      `json:"height"`
+	TakenAt  *time.Time `json:"takenAt"`
+	Position int32      `json:"position"`
+}
+
+func toGallery(g db.Gallery, photoCount int64) galleryJSON {
+	return galleryJSON{ID: g.ID.String(), Slug: g.Slug, Title: g.Title, CreatedAt: g.CreatedAt, PhotoCount: photoCount}
+}
+
+func toPhoto(p db.Photo) photoJSON {
+	return photoJSON{ID: p.ID.String(), Filename: p.Filename, Width: p.Width, Height: p.Height, TakenAt: p.TakenAt, Position: p.Position}
+}
+
+// galleryError maps a service error to a response. Anything unmapped is logged
+// and answered with fallbackStatus/fallbackCode: 502 google_unavailable for
+// handlers that call Drive, 500 internal for the rest.
+func galleryError(c *gin.Context, err error, fallbackStatus int, fallbackCode string) {
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.Is(err, gallery.ErrInvalid):
+		abortJSON(c, http.StatusBadRequest, "invalid_request")
+	case errors.Is(err, media.ErrBadSize), errors.Is(err, gallery.ErrNotFound):
+		abortJSON(c, http.StatusNotFound, "not_found")
+	case errors.Is(err, gallery.ErrUnsupportedType), errors.Is(err, media.ErrNotJPEG):
+		abortJSON(c, http.StatusUnsupportedMediaType, "unsupported_type")
+	case errors.Is(err, gallery.ErrTooLarge), errors.As(err, &tooBig):
+		abortJSON(c, http.StatusRequestEntityTooLarge, "too_large")
+	case errors.Is(err, google.ErrReconnect):
+		abortJSON(c, http.StatusConflict, "reconnect_required")
+	case errors.Is(err, gallery.ErrSizesMissing):
+		abortJSON(c, http.StatusConflict, "sizes_missing")
+	case errors.Is(err, gallery.ErrUploadIncomplete):
+		abortJSON(c, http.StatusConflict, "upload_incomplete")
+	case errors.Is(err, google.ErrStorageFull):
+		abortJSON(c, http.StatusInsufficientStorage, "storage_full")
+	default:
+		slog.Error("gallery request failed", "method", c.Request.Method, "path", c.FullPath(), "err", err)
+		abortJSON(c, fallbackStatus, fallbackCode)
+	}
+}
+
+func driveError(c *gin.Context, err error) {
+	galleryError(c, err, http.StatusBadGateway, "google_unavailable")
+}
+
+func localError(c *gin.Context, err error) {
+	galleryError(c, err, http.StatusInternalServerError, "internal")
+}
+
+// idParam parses a UUID path parameter, answering 400 when it is malformed.
+func idParam(c *gin.Context, name string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(c.Param(name))
+	if err != nil {
+		abortJSON(c, http.StatusBadRequest, "invalid_request")
+		return uuid.UUID{}, false
+	}
+	return id, true
+}
+
+func (d Deps) listGalleries(c *gin.Context) {
+	rows, err := d.Galleries.List(c.Request.Context(), currentUser(c))
+	if err != nil {
+		localError(c, err)
+		return
+	}
+	out := make([]galleryJSON, 0, len(rows))
+	for _, r := range rows {
+		g := db.Gallery{ID: r.ID, Slug: r.Slug, Title: r.Title, CreatedAt: r.CreatedAt}
+		out = append(out, toGallery(g, r.PhotoCount))
+	}
+	c.JSON(http.StatusOK, gin.H{"galleries": out})
+}
+
+func (d Deps) createGallery(c *gin.Context) {
+	var req struct {
+		Title string `json:"title"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortJSON(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	g, err := d.Galleries.Create(c.Request.Context(), currentUser(c), req.Title)
+	if err != nil {
+		driveError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, toGallery(g, 0))
+}
+
+func (d Deps) getGallery(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	g, photos, err := d.Galleries.Get(c.Request.Context(), currentUser(c), id)
+	if err != nil {
+		localError(c, err)
+		return
+	}
+	out := make([]photoJSON, 0, len(photos))
+	for _, p := range photos {
+		out = append(out, toPhoto(p))
+	}
+	c.JSON(http.StatusOK, gin.H{"gallery": toGallery(g, int64(len(photos))), "photos": out})
+}
+
+func (d Deps) registerPhoto(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		Filename string  `json:"filename"`
+		Mime     string  `json:"mime"`
+		Bytes    int64   `json:"bytes"`
+		Width    int32   `json:"width"`
+		Height   int32   `json:"height"`
+		TakenAt  *string `json:"takenAt"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortJSON(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	in := gallery.PhotoInput{Filename: req.Filename, Mime: req.Mime, Bytes: req.Bytes, Width: req.Width, Height: req.Height}
+	if req.TakenAt != nil {
+		t, err := time.Parse(time.RFC3339, *req.TakenAt)
+		if err != nil {
+			abortJSON(c, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		in.TakenAt = &t
+	}
+	p, url, err := d.Galleries.RegisterPhoto(c.Request.Context(), currentUser(c), id, in, c.GetHeader("Origin"))
+	if err != nil {
+		driveError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"photoId": p.ID.String(), "uploadUrl": url})
+}
+
+func (d Deps) putSize(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	size, err := media.ParseSize(c.Param("size"))
+	if err != nil {
+		localError(c, err)
+		return
+	}
+	body := http.MaxBytesReader(c.Writer, c.Request.Body, maxSizeBody)
+	if err := d.Galleries.PutSize(c.Request.Context(), currentUser(c), id, size, body); err != nil {
+		localError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (d Deps) completePhoto(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		DriveFileID string `json:"driveFileId"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.DriveFileID == "" {
+		abortJSON(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	p, err := d.Galleries.Complete(c.Request.Context(), currentUser(c), id, req.DriveFileID)
+	if err != nil {
+		driveError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toPhoto(p))
+}
+
+// serveImg sends one web-sized copy of a ready photo. The ETag comes from the
+// photo, size and file modification time, so a re-upload invalidates caches.
+func (d Deps) serveImg(c *gin.Context) {
+	id, ok := idParam(c, "photoId")
+	if !ok {
+		return
+	}
+	size, err := media.ParseSize(c.Param("size"))
+	if err != nil {
+		localError(c, err)
+		return
+	}
+	f, err := d.Galleries.OpenCopy(c.Request.Context(), currentUser(c), id, size)
+	if err != nil {
+		localError(c, err)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		localError(c, err)
+		return
+	}
+	h := c.Writer.Header()
+	h.Set("Content-Type", "image/jpeg")
+	h.Set("Cache-Control", "private, max-age=86400")
+	h.Set("ETag", fmt.Sprintf(`"%s-%s-%x"`, id, size, info.ModTime().UnixNano()))
+	http.ServeContent(c.Writer, c.Request, "", info.ModTime(), f)
+}

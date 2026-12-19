@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -349,5 +350,47 @@ func TestListExcludesOtherOwners(t *testing.T) {
 	}
 	if len(rows) != 1 || rows[0].ID != mine.ID {
 		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func TestOpenCopy(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	ctx := context.Background()
+	g := newGallery(t, f)
+	p, _, err := f.svc.RegisterPhoto(ctx, f.owner.ID, g.ID, validInput(), "o")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeAll(t, f, f.owner.ID, p.ID)
+
+	if _, err := f.svc.OpenCopy(ctx, f.owner.ID, p.ID, media.Small); !errors.Is(err, gallery.ErrNotFound) {
+		t.Fatalf("uploading photo: err = %v, want ErrNotFound", err)
+	}
+
+	f.drive.Files = map[string]google.FileInfo{"file-1": {ID: "file-1", Size: 1000, Parents: []string{g.DriveFolderID}}}
+	if _, err := f.svc.Complete(ctx, f.owner.ID, p.ID, "file-1"); err != nil {
+		t.Fatal(err)
+	}
+	file, err := f.svc.OpenCopy(ctx, f.owner.ID, p.ID, media.Small)
+	if err != nil {
+		t.Fatalf("ready photo: %v", err)
+	}
+	defer file.Close()
+	got, err := io.ReadAll(file)
+	if err != nil || !bytes.Equal(got, jpegBytes) {
+		t.Errorf("content = %v, %v", got, err)
+	}
+
+	if _, err := f.svc.OpenCopy(ctx, otherUser(t, f).ID, p.ID, media.Small); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("foreign: err = %v, want ErrNotFound", err)
+	}
+	if _, err := f.svc.OpenCopy(ctx, f.owner.ID, uuid.New(), media.Small); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("missing: err = %v, want ErrNotFound", err)
+	}
+	if err := os.Remove(f.svc.Media.Path(g.ID, p.ID, media.Medium)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.OpenCopy(ctx, f.owner.ID, p.ID, media.Medium); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("missing file: err = %v, want ErrNotFound", err)
 	}
 }

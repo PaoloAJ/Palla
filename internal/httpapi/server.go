@@ -10,7 +10,9 @@ import (
 
 	"palla/internal/auth"
 	"palla/internal/db"
+	"palla/internal/gallery"
 	"palla/internal/google"
+	"palla/internal/media"
 )
 
 // Deps holds everything the HTTP layer needs.
@@ -18,10 +20,9 @@ type Deps struct {
 	Q         *db.Queries
 	Sessions  *auth.Sessions
 	SignIn    *google.SignIn
-	Tokens    *google.Tokens
-	Drive     *google.Drive
 	Web       fs.FS
-	DevRoutes bool
+	Galleries *gallery.Service
+	Media     *media.Store
 }
 
 // New returns the root handler.
@@ -47,9 +48,16 @@ func New(d Deps) http.Handler {
 	// Everything under /api needs a signed-in photographer.
 	api := engine.Group("/api", requireUser(d.Sessions))
 	api.GET("/me", d.me)
-	if d.DevRoutes {
-		api.POST("/dev/upload-session", d.devUploadSession)
-	}
+	api.GET("/galleries", d.listGalleries)
+	api.POST("/galleries", d.createGallery)
+	api.GET("/galleries/:id", d.getGallery)
+	api.POST("/galleries/:id/photos", d.registerPhoto)
+	api.PUT("/photos/:id/sizes/:size", d.putSize)
+	api.POST("/photos/:id/complete", d.completePhoto)
+
+	// Web-sized copies sit outside /api so <img> tags can use them; the session
+	// cookie still guards them.
+	engine.GET("/img/:photoId/:size", requireUser(d.Sessions), d.serveImg)
 
 	engine.NoMethod(func(c *gin.Context) {
 		abortJSON(c, http.StatusMethodNotAllowed, "method_not_allowed")

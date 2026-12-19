@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	"github.com/google/uuid"
@@ -153,4 +154,21 @@ func photoFromRow(r db.GetOwnedPhotoRow) db.Photo {
 		Mime: r.Mime, Bytes: r.Bytes, Width: r.Width, Height: r.Height, TakenAt: r.TakenAt,
 		Position: r.Position, Status: r.Status, CreatedAt: r.CreatedAt,
 	}
+}
+
+// OpenCopy opens one web-sized copy of a ready photo the owner owns. A foreign
+// or missing photo, one still uploading, or a missing file is ErrNotFound.
+func (s *Service) OpenCopy(ctx context.Context, ownerID, photoID uuid.UUID, size media.Size) (*os.File, error) {
+	row, err := s.ownedPhoto(ctx, ownerID, photoID)
+	if err != nil {
+		return nil, err
+	}
+	if row.Status != "ready" {
+		return nil, ErrNotFound
+	}
+	f, err := s.Media.Open(row.GalleryID, row.ID, size)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	return f, err
 }
