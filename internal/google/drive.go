@@ -24,6 +24,8 @@ var (
 	ErrUnauthorized = errors.New("google: unauthorized")
 	// ErrStorageFull means the photographer's Drive has no space left.
 	ErrStorageFull = errors.New("google: drive storage quota exceeded")
+	// ErrNotFound means Drive has no such file, or the token can't see it.
+	ErrNotFound = errors.New("google: not found")
 )
 
 // Drive is a minimal Drive client acting on behalf of one access token per call.
@@ -82,6 +84,27 @@ func (d *Drive) FolderUsable(ctx context.Context, accessToken, id string) (bool,
 	return !f.Trashed, nil
 }
 
+// FileInfo is the subset of Drive file metadata the app reads.
+type FileInfo struct {
+	ID      string
+	Size    int64
+	Parents []string
+	Trashed bool
+}
+
+// GetFile fetches a file's id, size, parents and trashed flag.
+func (d *Drive) GetFile(ctx context.Context, accessToken, id string) (FileInfo, error) {
+	svc, err := d.service(ctx, accessToken)
+	if err != nil {
+		return FileInfo{}, err
+	}
+	f, err := svc.Files.Get(id).Fields("id", "size", "parents", "trashed").Context(ctx).Do()
+	if err != nil {
+		return FileInfo{}, mapAPIError(err)
+	}
+	return FileInfo{ID: f.Id, Size: f.Size, Parents: f.Parents, Trashed: f.Trashed}, nil
+}
+
 // UploadRequest describes a file the browser is about to upload.
 type UploadRequest struct {
 	Name, MimeType, ParentID string
@@ -134,6 +157,9 @@ func mapAPIError(err error) error {
 	if gerr.Code == http.StatusUnauthorized {
 		return fmt.Errorf("%w: %v", ErrUnauthorized, err)
 	}
+	if gerr.Code == http.StatusNotFound {
+		return fmt.Errorf("%w: %v", ErrNotFound, err)
+	}
 	for _, item := range gerr.Errors {
 		if item.Reason == "storageQuotaExceeded" {
 			return fmt.Errorf("%w: %v", ErrStorageFull, err)
@@ -152,6 +178,9 @@ func mapStatus(status int, body []byte) error {
 	_ = json.Unmarshal(body, &parsed)
 	if status == http.StatusUnauthorized {
 		return fmt.Errorf("%w: %s", ErrUnauthorized, parsed.Error.Message)
+	}
+	if status == http.StatusNotFound {
+		return fmt.Errorf("%w: %s", ErrNotFound, parsed.Error.Message)
 	}
 	for _, e := range parsed.Error.Errors {
 		if e.Reason == "storageQuotaExceeded" {

@@ -169,31 +169,10 @@ func (s *SignIn) complete(ctx context.Context, code string) (uuid.UUID, error) {
 		}
 	}
 
-	if err := s.ensureRootFolder(ctx, user.ID, tok.AccessToken); err != nil {
+	if _, err := EnsureRootFolder(ctx, s.Q, s.Drive, user.ID, tok.AccessToken, s.RootName); err != nil {
 		return uuid.Nil, err
 	}
 	return user.ID, nil
-}
-
-func (s *SignIn) ensureRootFolder(ctx context.Context, userID uuid.UUID, accessToken string) error {
-	cred, err := s.Q.GetCredential(ctx, userID)
-	if err != nil {
-		return err
-	}
-	if cred.RootFolderID != nil {
-		ok, err := s.Drive.FolderUsable(ctx, accessToken, *cred.RootFolderID)
-		if err != nil {
-			return fmt.Errorf("check root folder: %w", err)
-		}
-		if ok {
-			return nil
-		}
-	}
-	id, err := s.Drive.CreateFolder(ctx, accessToken, s.RootName, "")
-	if err != nil {
-		return fmt.Errorf("create root folder: %w", err)
-	}
-	return s.Q.SetRootFolder(ctx, db.SetRootFolderParams{UserID: userID, RootFolderID: &id})
 }
 
 type userInfo struct {
