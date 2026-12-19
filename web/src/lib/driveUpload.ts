@@ -5,10 +5,13 @@ export type DriveUploadOptions = {
   chunkSize?: number
   retryDelayMs?: number
   maxRetries?: number
+  // Ask Drive how much of an existing session it already has before sending anything.
+  resume?: boolean
   onProgress?: (sent: number, total: number) => void
 }
 
-class FatalError extends Error {}
+// Thrown for terminal session failures (expired, rejected); retrying the same session cannot help.
+export class FatalError extends Error {}
 
 // 4xx will not get better by retrying, except 408 and 429 which Drive documents as retryable.
 const isRetryable = (status: number) => status >= 500 || status === 408 || status === 429
@@ -36,8 +39,13 @@ async function queryOffset(url: string, total: number): Promise<number | string>
 }
 
 export async function uploadToDrive(url: string, file: Blob, opts: DriveUploadOptions = {}): Promise<string> {
-  const { chunkSize = DEFAULT_CHUNK, retryDelayMs = 2000, maxRetries = 20, onProgress } = opts
+  const { chunkSize = DEFAULT_CHUNK, retryDelayMs = 2000, maxRetries = 20, onProgress, resume = false } = opts
   let offset = 0
+  if (resume) {
+    const start = await queryOffset(url, file.size)
+    if (typeof start === 'string') return start
+    offset = start
+  }
   let retries = 0
   while (offset < file.size) {
     const end = Math.min(offset + chunkSize, file.size)
