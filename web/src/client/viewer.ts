@@ -135,11 +135,16 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     if (root.dataset.view !== 'reel') open(i)
   })
 
+  // Only a lone first finger swipes: a second finger (a pinch) or a
+  // cancelled pointer ends the gesture, so pinching can't step or close.
   el.addEventListener('pointerdown', (e) => {
-    start = { x: e.clientX, y: e.clientY }
+    start = e.isPrimary ? { x: e.clientX, y: e.clientY } : null
+  })
+  el.addEventListener('pointercancel', () => {
+    start = null
   })
   el.addEventListener('pointerup', (e) => {
-    if (!start) return
+    if (!start || !e.isPrimary) return
     const dx = e.clientX - start.x
     const dy = e.clientY - start.y
     start = null

@@ -27,8 +27,8 @@ const button = (label: string) =>
 const tile = (i: number) => document.querySelectorAll<HTMLAnchorElement>('a[data-photo]')[i]
 const key = (k: string, shiftKey = false) =>
   document.dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey, bubbles: true, cancelable: true }))
-const pointer = (type: string, x: number, y: number) =>
-  dialog().dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }))
+const pointer = (type: string, x: number, y: number, isPrimary = true) =>
+  dialog().dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, isPrimary, bubbles: true }))
 // Reports whether the viewer claimed the click, then cancels it so jsdom does
 // not try to follow the link.
 const click = (i: number, init: MouseEventInit = {}) => {
@@ -227,6 +227,23 @@ test('swipes move between photos and a downward swipe closes', () => {
   pointer('pointerdown', 200, 200)
   pointer('pointerup', 210, 300)
   expect(dialog().hidden).toBe(true)
+})
+
+test('a second finger cannot swipe or close', () => {
+  create()
+  clickTile(1)
+  pointer('pointerdown', 300, 200)
+  pointer('pointerdown', 400, 200, false)
+  pointer('pointerup', 500, 210, false)
+  pointer('pointerup', 200, 200)
+  expect(counter()).toContain('2 / 3')
+  pointer('pointerdown', 300, 200)
+  pointer('pointercancel', 300, 200)
+  pointer('pointerup', 200, 200)
+  expect(counter()).toContain('2 / 3')
+  pointer('pointerdown', 200, 200, false)
+  pointer('pointerup', 210, 300, false)
+  expect(dialog().hidden).toBe(false)
 })
 
 test('prefetches the neighbours of the shown photo', () => {

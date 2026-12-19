@@ -9,6 +9,7 @@
 }
 
 :root[data-theme='light'] {
+  color-scheme: light;
   --ground: #f6f4f1;
   --surface: #ffffff;
   --ink: #1c1a22;
@@ -20,6 +21,7 @@
 }
 
 :root[data-theme='dark'] {
+  color-scheme: dark;
   --ground: #141316;
   --surface: #1c1b1f;
   --ink: #edeaf1;
