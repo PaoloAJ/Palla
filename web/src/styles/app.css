@@ -71,3 +71,44 @@
   color: var(--ink-2);
   font-size: 0.875rem;
 }
+
+.app-header {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wordmark {
+  margin: 0 auto 0 0;
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.app-header-user {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.page {
+  padding-top: 32px;
+}
+
+.sign-in {
+  display: flex;
+  justify-content: center;
+  padding: 96px 0;
+}
+
+.sign-in-button {
+  display: inline-block;
+  padding: 12px 20px;
+  border-radius: 0;
+  background: var(--plum);
+  color: var(--on-plum);
+  text-decoration: none;
+}
