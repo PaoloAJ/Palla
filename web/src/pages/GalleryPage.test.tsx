@@ -20,6 +20,7 @@ const photo = (id: string, filename: string, w = 4000, h = 3000, position = 1): 
   height: h,
   takenAt: null,
   position,
+  status: 'ready',
 })
 
 function stubGallery(photos: Photo[]) {
@@ -28,7 +29,7 @@ function stubGallery(photos: Photo[]) {
     vi.fn(async () =>
       new Response(
         JSON.stringify({
-          gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: photos.length },
+          gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: photos.length, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null },
           photos,
         }),
         { status: 200 },
@@ -270,7 +271,7 @@ describe('gallery page restyle', () => {
       vi.fn(async () =>
         new Response(
           JSON.stringify({
-            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1 },
+            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null },
             photos: [photo('p1', 'a.jpg', 3000, 2000)],
           }),
           { status: 200 },

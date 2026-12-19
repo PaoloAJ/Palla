@@ -53,6 +53,7 @@ func New(d Deps) http.Handler {
 	api.GET("/galleries", d.listGalleries)
 	api.POST("/galleries", d.createGallery)
 	api.GET("/galleries/:id", d.getGallery)
+	api.PATCH("/galleries/:id", d.patchGallery)
 	api.POST("/galleries/:id/photos", d.registerPhoto)
 	api.PUT("/photos/:id/sizes/:size", d.putSize)
 	api.POST("/photos/:id/complete", d.completePhoto)

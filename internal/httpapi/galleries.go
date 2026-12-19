@@ -27,7 +27,10 @@ type galleryJSON struct {
 	CreatedAt  time.Time `json:"createdAt"`
 	PhotoCount int64     `json:"photoCount"`
 	// CoverPhotoID is always present; null when the gallery has no ready photo.
-	CoverPhotoID *string `json:"coverPhotoId"`
+	CoverPhotoID *string    `json:"coverPhotoId"`
+	HasPassword  bool       `json:"hasPassword"`
+	Downloads    bool       `json:"downloads"`
+	ExpiresAt    *time.Time `json:"expiresAt"`
 }
 
 type photoJSON struct {
@@ -37,10 +40,16 @@ type photoJSON struct {
 	Height   int32      `json:"height"`
 	TakenAt  *time.Time `json:"takenAt"`
 	Position int32      `json:"position"`
+	Status   string     `json:"status"`
 }
 
 func toGallery(g db.Gallery, photoCount int64, cover *uuid.UUID) galleryJSON {
-	out := galleryJSON{ID: g.ID.String(), Slug: g.Slug, Title: g.Title, CreatedAt: g.CreatedAt, PhotoCount: photoCount}
+	out := galleryJSON{ID: g.ID.String(), Slug: g.Slug, Title: g.Title, CreatedAt: g.CreatedAt, PhotoCount: photoCount,
+		HasPassword: g.PasswordHash != nil, Downloads: g.Downloads}
+	if g.ExpiresAt != nil {
+		t := g.ExpiresAt.UTC()
+		out.ExpiresAt = &t
+	}
 	if cover != nil {
 		id := cover.String()
 		out.CoverPhotoID = &id
@@ -49,7 +58,7 @@ func toGallery(g db.Gallery, photoCount int64, cover *uuid.UUID) galleryJSON {
 }
 
 func toPhoto(p db.Photo) photoJSON {
-	return photoJSON{ID: p.ID.String(), Filename: p.Filename, Width: p.Width, Height: p.Height, TakenAt: p.TakenAt, Position: p.Position}
+	return photoJSON{ID: p.ID.String(), Filename: p.Filename, Width: p.Width, Height: p.Height, TakenAt: p.TakenAt, Position: p.Position, Status: p.Status}
 }
 
 // galleryError maps a service error to a response. Anything unmapped is logged
@@ -106,7 +115,8 @@ func (d Deps) listGalleries(c *gin.Context) {
 	}
 	out := make([]galleryJSON, 0, len(rows))
 	for _, r := range rows {
-		g := db.Gallery{ID: r.ID, Slug: r.Slug, Title: r.Title, CreatedAt: r.CreatedAt}
+		g := db.Gallery{ID: r.ID, Slug: r.Slug, Title: r.Title, CreatedAt: r.CreatedAt,
+			PasswordHash: r.PasswordHash, Downloads: r.Downloads, ExpiresAt: r.ExpiresAt}
 		out = append(out, toGallery(g, r.PhotoCount, r.CoverID))
 	}
 	c.JSON(http.StatusOK, gin.H{"galleries": out})
@@ -139,10 +149,45 @@ func (d Deps) getGallery(c *gin.Context) {
 		return
 	}
 	out := make([]photoJSON, 0, len(photos))
+	var ready int64
 	for _, p := range photos {
 		out = append(out, toPhoto(p))
+		if p.Status == "ready" {
+			ready++
+		}
 	}
-	c.JSON(http.StatusOK, gin.H{"gallery": toGallery(g, int64(len(photos)), nil), "photos": out})
+	c.JSON(http.StatusOK, gin.H{"gallery": toGallery(g, ready, g.CoverPhotoID), "photos": out})
+}
+
+// patchGallery updates the settings the body names; a key left out is kept and
+// null clears it where that makes sense.
+func (d Deps) patchGallery(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var patch gallery.SettingsPatch
+	if err := c.ShouldBindJSON(&patch); err != nil {
+		abortJSON(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	g, err := d.Galleries.UpdateSettings(c.Request.Context(), currentUser(c), id, patch)
+	if err != nil {
+		localError(c, err)
+		return
+	}
+	_, photos, err := d.Galleries.Get(c.Request.Context(), g.OwnerID, g.ID)
+	if err != nil {
+		localError(c, err)
+		return
+	}
+	var ready int64
+	for _, p := range photos {
+		if p.Status == "ready" {
+			ready++
+		}
+	}
+	c.JSON(http.StatusOK, toGallery(g, ready, g.CoverPhotoID))
 }
 
 func (d Deps) registerPhoto(c *gin.Context) {

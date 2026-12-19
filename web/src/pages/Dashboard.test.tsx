@@ -25,8 +25,8 @@ describe('Dashboard', () => {
       vi.fn(async () =>
         json({
           galleries: [
-            { id: 'g1', slug: 'a', title: 'Smith wedding', createdAt: '2026-01-01T00:00:00Z', photoCount: 12, coverPhotoId: 'p1' },
-            { id: 'g2', slug: 'b', title: 'Portraits', createdAt: '2026-01-02T00:00:00Z', photoCount: 0, coverPhotoId: null },
+            { id: 'g1', slug: 'a', title: 'Smith wedding', createdAt: '2026-01-01T00:00:00Z', photoCount: 12, coverPhotoId: 'p1', hasPassword: false, downloads: true, expiresAt: null },
+            { id: 'g2', slug: 'b', title: 'Portraits', createdAt: '2026-01-02T00:00:00Z', photoCount: 0, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null },
           ],
         }),
       ),
@@ -44,9 +44,9 @@ describe('Dashboard', () => {
       vi.fn(async () =>
         json({
           galleries: [
-            { id: 'g1', slug: 'a', title: 'Smith wedding', createdAt: '2026-01-01T00:00:00Z', photoCount: 12, coverPhotoId: 'p1' },
-            { id: 'g2', slug: 'b', title: 'Portraits', createdAt: '2026-01-02T00:00:00Z', photoCount: 0, coverPhotoId: null },
-            { id: 'g3', slug: 'c', title: 'Solo', createdAt: '2026-01-03T00:00:00Z', photoCount: 1, coverPhotoId: 'p3' },
+            { id: 'g1', slug: 'a', title: 'Smith wedding', createdAt: '2026-01-01T00:00:00Z', photoCount: 12, coverPhotoId: 'p1', hasPassword: false, downloads: true, expiresAt: null },
+            { id: 'g2', slug: 'b', title: 'Portraits', createdAt: '2026-01-02T00:00:00Z', photoCount: 0, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null },
+            { id: 'g3', slug: 'c', title: 'Solo', createdAt: '2026-01-03T00:00:00Z', photoCount: 1, coverPhotoId: 'p3', hasPassword: false, downloads: true, expiresAt: null },
           ],
         }),
       ),
@@ -71,7 +71,7 @@ describe('Dashboard', () => {
   it('creates a gallery and opens it', async () => {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
       init?.method === 'POST'
-        ? json({ id: 'new1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: 0, coverPhotoId: null }, 201)
+        ? json({ id: 'new1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: 0, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null }, 201)
         : json({ galleries: [] }),
     )
     vi.stubGlobal('fetch', fetchMock)

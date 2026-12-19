@@ -92,7 +92,7 @@ func (s *Service) List(ctx context.Context, ownerID uuid.UUID) ([]db.ListGalleri
 	return s.Q.ListGalleries(ctx, ownerID)
 }
 
-// Get returns one of the owner's galleries with its ready photos.
+// Get returns one of the owner's galleries with its ready and missing photos.
 func (s *Service) Get(ctx context.Context, ownerID, galleryID uuid.UUID) (db.Gallery, []db.Photo, error) {
 	g, err := s.Q.GetGallery(ctx, db.GetGalleryParams{ID: galleryID, OwnerID: ownerID})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -101,7 +101,7 @@ func (s *Service) Get(ctx context.Context, ownerID, galleryID uuid.UUID) (db.Gal
 	if err != nil {
 		return db.Gallery{}, nil, err
 	}
-	photos, err := s.Q.ListReadyPhotos(ctx, g.ID)
+	photos, err := s.Q.ListOwnerPhotos(ctx, g.ID)
 	if err != nil {
 		return db.Gallery{}, nil, err
 	}

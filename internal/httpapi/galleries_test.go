@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"palla/internal/auth"
@@ -386,4 +387,108 @@ func TestCompleteRejectsFileOfAnotherPhoto(t *testing.T) {
 	e.drive.Files["file-1"] = google.FileInfo{ID: "file-1", Size: 1000, Parents: []string{e.drive.Sessions[len(e.drive.Sessions)-1].ParentID}}
 	e.drive.Mu.Unlock()
 	e.expect(t, e.do(e.owner, "POST", "/api/photos/"+second+"/complete", []byte(`{"driveFileId":"file-1"}`)), http.StatusConflict, "upload_incomplete")
+}
+
+func (e *env) dbPhoto(t *testing.T, galleryID string, status string) string {
+	t.Helper()
+	ctx := context.Background()
+	q := db.New(e.tx)
+	gid, err := uuid.Parse(galleryID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := q.CreatePhoto(ctx, db.CreatePhotoParams{GalleryID: gid, Filename: "p.jpg", Mime: "image/jpeg", Bytes: 1, Width: 1, Height: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "uploading" {
+		fid := "f" + p.ID.String()
+		if _, err := q.MarkPhotoReady(ctx, db.MarkPhotoReadyParams{ID: p.ID, DriveFileID: &fid}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status == "missing" {
+		if err := q.MarkPhotoMissing(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return p.ID.String()
+}
+
+func TestPatchGallerySettings(t *testing.T) {
+	e := newEnv(t)
+	g := e.createGallery(t)
+	photoID := e.dbPhoto(t, g.ID, "ready")
+	path := "/api/galleries/" + g.ID
+
+	rec := e.do(e.owner, "PATCH", path, []byte(`{"password":"secret1","downloads":false,"expiresAt":"2030-01-02T03:04:05Z","coverPhotoId":"`+photoID+`"}`))
+	e.expect(t, rec, http.StatusOK, "")
+	var raw map[string]any
+	decode(t, rec, &raw)
+	if _, ok := raw["passwordHash"]; ok || strings.Contains(rec.Body.String(), "argon2") {
+		t.Fatalf("hash leaked: %s", rec.Body)
+	}
+	if raw["hasPassword"] != true || raw["downloads"] != false || raw["expiresAt"] != "2030-01-02T03:04:05Z" || raw["coverPhotoId"] != photoID {
+		t.Fatalf("response = %s", rec.Body)
+	}
+
+	// Only downloads: the rest stays; null clears.
+	rec = e.do(e.owner, "PATCH", path, []byte(`{"downloads":true,"password":null,"expiresAt":null,"coverPhotoId":null}`))
+	e.expect(t, rec, http.StatusOK, "")
+	for _, want := range []string{`"hasPassword":false`, `"downloads":true`, `"expiresAt":null`, `"coverPhotoId":null`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("body %s lacks %s", rec.Body, want)
+		}
+	}
+
+	// The detail response carries the stored settings too.
+	e.expect(t, e.do(e.owner, "PATCH", path, []byte(`{"coverPhotoId":"`+photoID+`"}`)), http.StatusOK, "")
+	rec = e.do(e.owner, "GET", path, nil)
+	e.expect(t, rec, http.StatusOK, "")
+	if !strings.Contains(rec.Body.String(), `"coverPhotoId":"`+photoID+`"`) || !strings.Contains(rec.Body.String(), `"hasPassword":false`) {
+		t.Errorf("detail = %s", rec.Body)
+	}
+
+	for name, body := range map[string]string{
+		"not json":       `{`,
+		"wrong type":     `{"downloads":"yes"}`,
+		"null downloads": `{"downloads":null}`,
+		"bad date":       `{"expiresAt":"tomorrow"}`,
+		"short password": `{"password":"abc"}`,
+		"bad cover":      `{"coverPhotoId":"` + uuid.NewString() + `"}`,
+		"cover not uuid": `{"coverPhotoId":"x"}`,
+	} {
+		e.expect(t, e.do(e.owner, "PATCH", path, []byte(body)), http.StatusBadRequest, "invalid_request")
+		_ = name
+	}
+	e.expect(t, e.do(e.other, "PATCH", path, []byte(`{"downloads":false}`)), http.StatusNotFound, "not_found")
+}
+
+func TestGetGalleryIncludesMissingWithStatus(t *testing.T) {
+	e := newEnv(t)
+	g := e.createGallery(t)
+	ready := e.dbPhoto(t, g.ID, "ready")
+	missing := e.dbPhoto(t, g.ID, "missing")
+	e.dbPhoto(t, g.ID, "uploading")
+
+	rec := e.do(e.owner, "GET", "/api/galleries/"+g.ID, nil)
+	e.expect(t, rec, http.StatusOK, "")
+	var got struct {
+		Gallery gotGallery `json:"gallery"`
+		Photos  []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"photos"`
+	}
+	decode(t, rec, &got)
+	if len(got.Photos) != 2 || got.Gallery.PhotoCount != 1 {
+		t.Fatalf("detail = %s", rec.Body)
+	}
+	status := map[string]string{}
+	for _, p := range got.Photos {
+		status[p.ID] = p.Status
+	}
+	if status[ready] != "ready" || status[missing] != "missing" {
+		t.Errorf("statuses = %v", status)
+	}
 }
