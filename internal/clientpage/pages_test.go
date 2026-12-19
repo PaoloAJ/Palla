@@ -191,7 +191,8 @@ func TestOpenGallery(t *testing.T) {
 		`loading="eager" fetchpriority="high"></a>` +
 		`<button type="button" class="heart" data-photo="` + id1 + `" aria-pressed="false" aria-label="Favorite photo 1" hidden></button></li>`
 	mustContain(t, body, first)
-	mustNotContain(t, body, `class="fav-count"`, `aria-pressed="true"`)
+	mustNotContain(t, body, `data-visitor`, `aria-pressed="true"`)
+	mustContain(t, body, `<main data-slug="abcdefghjkmn">`, "Ana Reyes will see which photos you picked.")
 
 	// Tiles appear in order, priority hints on the first two, eager through the 8th.
 	tiles := strings.Split(body, "<li style=")[1:]
@@ -215,6 +216,13 @@ func TestOpenGallery(t *testing.T) {
 			t.Errorf("tile %d: want %s in %s", n, wantLoading, tile)
 		}
 	}
+}
+
+func TestJoinDialogWithoutOwner(t *testing.T) {
+	f := &fakeGalleries{view: openView("Wedding", photo(1, 3000, 2000))}
+	f.view.OwnerName = ""
+	_, body := get(t, f)
+	mustContain(t, body, "The photographer will see which photos you picked.")
 }
 
 func TestOnePhotoAndNoOwner(t *testing.T) {
@@ -416,7 +424,11 @@ func TestGalleryVisitorFavorites(t *testing.T) {
 	}
 	body := rec.Body.String()
 	mustContain(t, body, heart(1, true), heart(2, false), heart(3, true),
-		`3 photos<span class="fav-count" data-count="2">2</span></p>`)
+		`<main data-slug="abcdefghjkmn" data-visitor="true">`,
+		`<button type="button" class="fav-filter" aria-pressed="false" hidden>Favorites (2)</button>`,
+		`<dialog class="join">`, `Your email`,
+		`Enter your email to save favorites. Ana Reyes will see which photos you picked.`,
+		`Enter a valid email address.`, `>Save</button>`, `>Cancel</button>`)
 }
 
 func TestGalleryPageData(t *testing.T) {
@@ -450,7 +462,7 @@ func TestGalleryVisitorGone(t *testing.T) {
 	f := &fakeGalleries{view: openView("Wedding", photo(1, 3000, 2000))}
 	rec := serveAs(t, f, visitorViewer(visitorID, nil))
 	checkCommon(t, rec, http.StatusOK, "private, no-cache")
-	mustNotContain(t, rec.Body.String(), `class="fav-count"`, `aria-pressed="true"`)
+	mustNotContain(t, rec.Body.String(), `data-visitor`, `aria-pressed="true"`)
 }
 
 func TestGalleryNoVisitor(t *testing.T) {
@@ -462,7 +474,7 @@ func TestGalleryNoVisitor(t *testing.T) {
 	v := Viewer{VisitorID: func(uuid.UUID) (uuid.UUID, bool) { return uuid.Nil, false }}
 	body := serveAs(t, f, v).Body.String()
 	mustContain(t, body, `aria-pressed="false" aria-label="Favorite photo 1" hidden></button>`, "1 photo</p>")
-	mustNotContain(t, body, `class="fav-count"`, `aria-pressed="true"`)
+	mustNotContain(t, body, `data-visitor`, `aria-pressed="true"`)
 }
 
 func TestGalleryFavoritesError(t *testing.T) {

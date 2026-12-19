@@ -81,13 +81,13 @@ func TestFavoritesFlow(t *testing.T) {
 
 	expectPage(t, e.do(ck, "GET", "/g/"+slug, nil), http.StatusOK,
 		heartHTML(photos[0], 1, true), heartHTML(photos[1], 2, true),
-		`<span class="fav-count" data-count="2">2</span>`)
+		`data-visitor="true"`, `>Favorites (2)</button>`)
 
 	e.expect(t, e.do(ck, "DELETE", "/g/"+slug+"/favorites/"+photos[0], nil), http.StatusNoContent, "")
 	e.expect(t, e.do(ck, "DELETE", "/g/"+slug+"/favorites/"+photos[0], nil), http.StatusNoContent, "")
 	expectPage(t, e.do(ck, "GET", "/g/"+slug, nil), http.StatusOK,
 		heartHTML(photos[0], 1, false), heartHTML(photos[1], 2, true),
-		`<span class="fav-count" data-count="1">1</span>`)
+		`data-visitor="true"`, `>Favorites (1)</button>`)
 
 	// Joining again from another browser finds the same picks.
 	rec = e.join(t, nil, slug, "ana@example.com")
@@ -99,7 +99,7 @@ func TestFavoritesFlow(t *testing.T) {
 	// Without a visitor the hearts are there, unpressed, and there's no count.
 	rec = e.do(nil, "GET", "/g/"+slug, nil)
 	expectPage(t, rec, http.StatusOK, heartHTML(photos[1], 2, false))
-	if strings.Contains(rec.Body.String(), "fav-count") {
+	if strings.Contains(rec.Body.String(), "data-visitor") {
 		t.Errorf("count shown without a visitor")
 	}
 }
@@ -143,7 +143,7 @@ func TestVisitorCookieFromOtherGallery(t *testing.T) {
 	e.expect(t, e.do(renamed, "PUT", "/g/"+slugB+"/favorites/"+photosB[0], nil), http.StatusUnauthorized, "visitor_required")
 	rec := e.do(renamed, "GET", "/g/"+slugB, nil)
 	expectPage(t, rec, http.StatusOK)
-	if strings.Contains(rec.Body.String(), "fav-count") {
+	if strings.Contains(rec.Body.String(), "data-visitor") {
 		t.Errorf("gallery B page shows a visitor from gallery A")
 	}
 }
@@ -170,7 +170,7 @@ func TestVisitorRowDeleted(t *testing.T) {
 	e.expect(t, e.do(ck, "PUT", "/g/"+slug+"/favorites/"+photos[0], nil), http.StatusUnauthorized, "visitor_required")
 	rec := e.do(ck, "GET", "/g/"+slug, nil)
 	expectPage(t, rec, http.StatusOK)
-	if strings.Contains(rec.Body.String(), "fav-count") {
+	if strings.Contains(rec.Body.String(), "data-visitor") {
 		t.Errorf("page shows a deleted visitor")
 	}
 }
