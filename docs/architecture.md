@@ -115,7 +115,7 @@ The photographer's app stays React + TypeScript (it runs in the browser and does
  └──────────────────────────────────────────────────────────┘
 ```
 
-Two systemd services run on the server, `cloudflared` and `palla`, plus Postgres from Debian packages. `palla` listens only on `127.0.0.1`; nothing on the server accepts connections from the internet. The React app is embedded in the `palla` binary.
+Two systemd services run on the server, `cloudflared` and `palla`, plus Postgres from Debian packages. `palla` listens only on `127.0.0.1`; nothing on the server accepts connections from the internet. The React photographer app and the client gallery's script and styles are embedded in the `palla` binary.
 
 ## 6. Stack
 
@@ -236,8 +236,7 @@ Errors to surface clearly: Drive storage full (`storageQuotaExceeded`), revoked 
 ### 8.4 Client viewing
 1. The server renders `/g/:slug` from `gallery.Service.PublicGallery` (`internal/clientpage`); there is no SPA or API call. Open galleries get the photo grid; password-protected ones a password form; expired ones a 410 page; unknown links a 404 page.
 2. If the gallery has a password, the client posts it; on success the server sets a signed, gallery-scoped cookie. Attempts are rate-limited per IP + gallery.
-3. Expired galleries return a "gallery expired" page.
-4. Images load from `/img/:photoId/:size`. A signed-in owner gets their own photos; anyone else gets a ready photo only when its gallery is open (not expired, no password), and every other request is the same 404. The app then serves the file from disk with `http.ServeContent` (handles `ETag`, `If-None-Match` and range requests) and `Cache-Control: private, max-age=…`.
+3. Images load from `/img/:photoId/:size`. A signed-in owner gets their own photos; anyone else gets a ready photo only when its gallery is open (not expired, no password), and every other request is the same 404. The app then serves the file from disk with `http.ServeContent` (handles `ETag`, `If-None-Match` and range requests) and `Cache-Control: private, max-age=…`.
 
 ### 8.5 Favorites
 Client enters an email once per gallery → `gallery_visitors` row + cookie. Toggling a heart writes to `favorites`. The photographer's dashboard lists favorites per visitor with a "copy filenames" button (comma-separated, Lightroom-friendly).
