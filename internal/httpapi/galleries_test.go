@@ -62,7 +62,7 @@ func newEnv(t *testing.T) *env {
 	e.owner = login("owner", true)
 	e.other = login("other", false)
 	e.h = New(Deps{
-		Q: q, Sessions: s, Media: store,
+		Q: q, Sessions: s,
 		Galleries: &gallery.Service{Q: q, Tokens: tokens, Drive: drive, Media: store, RootName: "Palla"},
 	})
 	return e

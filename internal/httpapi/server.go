@@ -12,7 +12,6 @@ import (
 	"palla/internal/db"
 	"palla/internal/gallery"
 	"palla/internal/google"
-	"palla/internal/media"
 )
 
 // Deps holds everything the HTTP layer needs.
@@ -22,7 +21,6 @@ type Deps struct {
 	SignIn    *google.SignIn
 	Web       fs.FS
 	Galleries *gallery.Service
-	Media     *media.Store
 }
 
 // New returns the root handler.

@@ -101,7 +101,7 @@ func serve() error {
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
 		Handler: httpapi.New(httpapi.Deps{Q: q, Sessions: sessions, SignIn: signIn, Web: webFS,
-			Galleries: galleries, Media: store,
+			Galleries: galleries,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
