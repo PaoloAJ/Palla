@@ -22,7 +22,7 @@ ORDER BY g.created_at DESC, g.id;
 SELECT * FROM galleries WHERE id = $1 AND owner_id = $2;
 
 -- name: GetGalleryBySlug :one
-SELECT g.*, u.name AS owner_name
+SELECT sqlc.embed(g), u.name AS owner_name
 FROM galleries g
 JOIN users u ON u.id = g.owner_id
 WHERE g.slug = $1;

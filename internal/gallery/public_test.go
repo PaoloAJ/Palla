@@ -22,7 +22,7 @@ func TestValidSlug(t *testing.T) {
 		"abcDEF12345":   false,
 		"abcDEF1234567": false,
 		"abcDEF12345-":  false,
-		"abcDEF12345é":  false,
+		"abcDEF1234é":   false,
 	} {
 		if got := gallery.ValidSlug(s); got != want {
 			t.Errorf("ValidSlug(%q) = %v, want %v", s, got, want)

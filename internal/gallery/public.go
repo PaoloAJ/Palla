@@ -59,26 +59,18 @@ func (s *Service) PublicGallery(ctx context.Context, slug string, now time.Time)
 	if err != nil {
 		return PublicView{}, err
 	}
-	view := PublicView{
-		Gallery: db.Gallery{
-			ID: row.ID, OwnerID: row.OwnerID, Slug: row.Slug, Title: row.Title,
-			DriveFolderID: row.DriveFolderID, PasswordHash: row.PasswordHash,
-			Downloads: row.Downloads, ExpiresAt: row.ExpiresAt,
-			CoverPhotoID: row.CoverPhotoID, CreatedAt: row.CreatedAt,
-		},
-		OwnerName: row.OwnerName,
-	}
-	if expired(row.ExpiresAt, now) {
+	view := PublicView{Gallery: row.Gallery, OwnerName: row.OwnerName}
+	if expired(row.Gallery.ExpiresAt, now) {
 		return view, ErrExpired
 	}
-	if row.PasswordHash != nil {
+	if row.Gallery.PasswordHash != nil {
 		return view, ErrLocked
 	}
-	if view.Photos, err = s.Q.ListReadyPhotos(ctx, row.ID); err != nil {
+	if view.Photos, err = s.Q.ListReadyPhotos(ctx, row.Gallery.ID); err != nil {
 		return PublicView{}, err
 	}
 	for i, p := range view.Photos {
-		if row.CoverPhotoID != nil && p.ID == *row.CoverPhotoID {
+		if row.Gallery.CoverPhotoID != nil && p.ID == *row.Gallery.CoverPhotoID {
 			view.CoverID = &view.Photos[i].ID
 			break
 		}
