@@ -55,7 +55,7 @@ func New(d Deps) http.Handler {
 
 	// Web-sized copies sit outside /api so <img> tags can use them; the session
 	// cookie still guards them.
-	engine.GET("/img/:photoId/:size", requireUser(d.Sessions), d.serveImg)
+	engine.GET("/img/:photoId/:size", optionalUser(d.Sessions), d.serveImg)
 
 	engine.NoMethod(func(c *gin.Context) {
 		abortJSON(c, http.StatusMethodNotAllowed, "method_not_allowed")

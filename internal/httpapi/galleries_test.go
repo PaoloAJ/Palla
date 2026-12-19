@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"palla/internal/auth"
 	"palla/internal/db"
 	"palla/internal/db/testdb"
@@ -23,6 +25,7 @@ var jpegBody = []byte{0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3}
 
 type env struct {
 	h      http.Handler
+	tx     pgx.Tx
 	drive  *gallerytest.FakeDrive
 	tokens *gallerytest.FakeTokens
 	owner  *http.Cookie
@@ -31,7 +34,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	q, _ := testdb.New(t)
+	q, tx := testdb.New(t)
 	ctx := context.Background()
 	s := &auth.Sessions{Q: q, TTL: time.Hour}
 	drive := &gallerytest.FakeDrive{Folders: map[string]gallerytest.Folder{"root-1": {Name: "Palla"}}}
@@ -58,7 +61,7 @@ func newEnv(t *testing.T) *env {
 		}
 		return rec.Result().Cookies()[0]
 	}
-	e := &env{drive: drive, tokens: tokens}
+	e := &env{drive: drive, tokens: tokens, tx: tx}
 	e.owner = login("owner", true)
 	e.other = login("other", false)
 	e.h = New(Deps{
@@ -298,7 +301,6 @@ func TestForeignIDsAre404(t *testing.T) {
 		{"POST", "/api/galleries/" + g.ID + "/photos", []byte(registerBody)},
 		{"PUT", "/api/photos/" + photoID + "/sizes/s", jpegBody},
 		{"POST", "/api/photos/" + photoID + "/complete", []byte(`{"driveFileId":"file-1"}`)},
-		{"GET", "/img/" + photoID + "/s", nil},
 		{"GET", "/api/galleries/00000000-0000-0000-0000-000000000000", nil},
 	} {
 		rec := e.do(e.other, r.method, r.path, r.body)
@@ -318,7 +320,7 @@ func TestErrorCodes(t *testing.T) {
 	for _, r := range []struct{ method, path string }{
 		{"GET", "/api/galleries"}, {"POST", "/api/galleries"}, {"GET", "/api/galleries/x"},
 		{"POST", "/api/galleries/x/photos"}, {"PUT", "/api/photos/x/sizes/s"},
-		{"POST", "/api/photos/x/complete"}, {"GET", "/img/x/s"},
+		{"POST", "/api/photos/x/complete"},
 	} {
 		e.expect(t, e.do(nil, r.method, r.path, nil), http.StatusUnauthorized, "unauthenticated")
 	}

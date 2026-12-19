@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -218,9 +219,12 @@ func (d Deps) completePhoto(c *gin.Context) {
 
 // serveImg sends one web-sized copy of a ready photo. The ETag comes from the
 // photo, size and file modification time, so a re-upload invalidates caches.
+// The owner sees their own ready photos in any gallery state; anyone else gets
+// the visitor rules, and every refusal is the same 404.
 func (d Deps) serveImg(c *gin.Context) {
-	id, ok := idParam(c, "photoId")
-	if !ok {
+	id, err := uuid.Parse(c.Param("photoId"))
+	if err != nil {
+		abortJSON(c, http.StatusNotFound, "not_found")
 		return
 	}
 	size, err := media.ParseSize(c.Param("size"))
@@ -228,7 +232,15 @@ func (d Deps) serveImg(c *gin.Context) {
 		localError(c, err)
 		return
 	}
-	f, err := d.Galleries.OpenCopy(c.Request.Context(), currentUser(c), id, size)
+	ctx := c.Request.Context()
+	var f *os.File
+	uid, signedIn := userFrom(c)
+	if signedIn {
+		f, err = d.Galleries.OpenCopy(ctx, uid, id, size)
+	}
+	if !signedIn || errors.Is(err, gallery.ErrNotFound) {
+		f, err = d.Galleries.OpenVisitorCopy(ctx, id, size, time.Now())
+	}
 	if err != nil {
 		localError(c, err)
 		return
