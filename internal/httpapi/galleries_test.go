@@ -121,7 +121,10 @@ func (e *env) register(t *testing.T, galleryID string) string {
 	t.Helper()
 	rec := e.do(e.owner, "POST", "/api/galleries/"+galleryID+"/photos", []byte(registerBody))
 	e.expect(t, rec, http.StatusCreated, "")
-	var r struct{ PhotoID, UploadURL string }
+	var r struct {
+		PhotoID   string `json:"photoId"`
+		UploadURL string `json:"uploadUrl"`
+	}
 	decode(t, rec, &r)
 	if r.PhotoID == "" || r.UploadURL == "" {
 		t.Fatalf("register response = %s", rec.Body)
@@ -148,7 +151,14 @@ func TestGalleryFlowOverHTTP(t *testing.T) {
 
 	rec := e.do(e.owner, "GET", "/api/galleries", nil)
 	e.expect(t, rec, http.StatusOK, "")
-	var list struct{ Galleries []gotGallery }
+	var listRaw map[string]any
+	decode(t, rec, &listRaw)
+	if _, ok := listRaw["galleries"]; !ok || len(listRaw) != 1 {
+		t.Fatalf("list keys = %s", rec.Body)
+	}
+	var list struct {
+		Galleries []gotGallery `json:"galleries"`
+	}
 	decode(t, rec, &list)
 	if len(list.Galleries) != 1 || list.Galleries[0].ID != g.ID || list.Galleries[0].PhotoCount != 0 {
 		t.Fatalf("list = %s", rec.Body)
@@ -158,8 +168,19 @@ func TestGalleryFlowOverHTTP(t *testing.T) {
 		[]byte(`{"filename":"a.jpg","mime":"image/jpeg","bytes":1000,"width":400,"height":300,"takenAt":"2024-05-01T10:00:00Z"}`),
 		"Origin", "https://palla.example")
 	e.expect(t, rec, http.StatusCreated, "")
-	var reg struct{ PhotoID, UploadURL string }
+	var reg struct {
+		PhotoID   string `json:"photoId"`
+		UploadURL string `json:"uploadUrl"`
+	}
 	decode(t, rec, &reg)
+	var regRaw map[string]any
+	decode(t, rec, &regRaw)
+	if _, ok := regRaw["photoId"]; !ok || len(regRaw) != 2 {
+		t.Fatalf("register keys = %s", rec.Body)
+	}
+	if _, ok := regRaw["uploadUrl"]; !ok {
+		t.Fatalf("register keys = %s", rec.Body)
+	}
 	e.drive.Mu.Lock()
 	if len(e.drive.Sessions) != 1 || e.drive.Sessions[0].Origin != "https://palla.example" {
 		t.Errorf("sessions = %+v", e.drive.Sessions)
@@ -189,9 +210,19 @@ func TestGalleryFlowOverHTTP(t *testing.T) {
 
 	rec = e.do(e.owner, "GET", "/api/galleries/"+g.ID, nil)
 	e.expect(t, rec, http.StatusOK, "")
+	var detailRaw map[string]any
+	decode(t, rec, &detailRaw)
+	if _, ok := detailRaw["gallery"]; !ok || len(detailRaw) != 2 {
+		t.Fatalf("detail keys = %s", rec.Body)
+	}
+	if _, ok := detailRaw["photos"]; !ok {
+		t.Fatalf("detail keys = %s", rec.Body)
+	}
 	var detail struct {
-		Gallery gotGallery
-		Photos  []struct{ ID string }
+		Gallery gotGallery `json:"gallery"`
+		Photos  []struct {
+			ID string `json:"id"`
+		} `json:"photos"`
 	}
 	decode(t, rec, &detail)
 	if detail.Gallery.ID != g.ID || len(detail.Photos) != 1 || detail.Photos[0].ID != reg.PhotoID {
@@ -219,6 +250,26 @@ func TestGalleryFlowOverHTTP(t *testing.T) {
 	decode(t, rec, &list)
 	if list.Galleries[0].PhotoCount != 1 {
 		t.Errorf("photoCount = %d, want 1", list.Galleries[0].PhotoCount)
+	}
+}
+
+func TestPhotoWithoutTakenAtHasNullAndFirstPosition(t *testing.T) {
+	e := newEnv(t)
+	g := e.createGallery(t)
+	photoID := e.register(t, g.ID)
+	e.putAll(t, photoID)
+	e.drive.Mu.Lock()
+	e.drive.Files = map[string]google.FileInfo{"file-1": {ID: "file-1", Size: 1000, Parents: []string{e.drive.Sessions[0].ParentID}}}
+	e.drive.Mu.Unlock()
+	rec := e.do(e.owner, "POST", "/api/photos/"+photoID+"/complete", []byte(`{"driveFileId":"file-1"}`))
+	e.expect(t, rec, http.StatusOK, "")
+	var p map[string]any
+	decode(t, rec, &p)
+	if v, ok := p["takenAt"]; !ok || v != nil {
+		t.Errorf("takenAt = %v (present %v), want JSON null", v, ok)
+	}
+	if v, ok := p["position"].(float64); !ok || v != 1 {
+		t.Errorf("position = %v, want 1", p["position"])
 	}
 }
 

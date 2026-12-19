@@ -66,9 +66,8 @@ func TestWriteRejectsNonJPEG(t *testing.T) {
 	if _, err := os.Stat(st.Path(g, p, Small)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("file left behind: %v", err)
 	}
-	entries, _ := os.ReadDir(filepath.Dir(st.Path(g, p, Small)))
-	if len(entries) != 0 {
-		t.Fatalf("leftover files: %v", entries)
+	if _, err := os.Stat(filepath.Dir(st.Path(g, p, Small))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("photo directory exists after rejected write: %v", err)
 	}
 }
 
@@ -81,7 +80,10 @@ func TestWriteReaderErrorLeavesNothing(t *testing.T) {
 	if !errors.As(err, &mbe) {
 		t.Fatalf("err = %v, want MaxBytesError", err)
 	}
-	entries, _ := os.ReadDir(filepath.Dir(st.Path(g, p, Large)))
+	entries, err := os.ReadDir(filepath.Dir(st.Path(g, p, Large)))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
 	if len(entries) != 0 {
 		t.Fatalf("leftover files: %v", entries)
 	}
@@ -100,7 +102,10 @@ func TestWriteOverwrites(t *testing.T) {
 	if !bytes.Equal(got, second) {
 		t.Fatalf("got %v", got)
 	}
-	entries, _ := os.ReadDir(filepath.Dir(st.Path(g, p, Large)))
+	entries, err := os.ReadDir(filepath.Dir(st.Path(g, p, Large)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(entries) != 1 {
 		t.Fatalf("entries = %v", entries)
 	}
