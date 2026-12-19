@@ -20,7 +20,7 @@ func TestSPA(t *testing.T) {
 		return rec
 	}
 
-	for _, path := range []string{"/", "/g/abc", "/dev/upload"} {
+	for _, path := range []string{"/", "/g/abc", "/galleries/abc"} {
 		r := get(path)
 		if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "<title>Palla</title>") {
 			t.Errorf("GET %s: %d %q, want index.html", path, r.Code, r.Body.String())

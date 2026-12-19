@@ -181,3 +181,45 @@ func TestResumableUploadNeedsLocation(t *testing.T) {
 		t.Error("a 200 without a Location header was accepted")
 	}
 }
+
+func TestGetFile(t *testing.T) {
+	d := fakeDrive(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/drive/v3/files/f1" {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer tok" {
+			t.Errorf("Authorization = %q", got)
+		}
+		if got := r.URL.Query().Get("fields"); got != "id,size,parents,trashed" {
+			t.Errorf("fields = %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"f1","size":"1234","parents":["p1"],"trashed":false}`))
+	})
+	got, err := d.GetFile(context.Background(), "tok", "f1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != "f1" || got.Size != 1234 || len(got.Parents) != 1 || got.Parents[0] != "p1" || got.Trashed {
+		t.Errorf("GetFile = %+v", got)
+	}
+}
+
+func TestGetFileNotFound(t *testing.T) {
+	d := fakeDrive(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":{"code":404,"message":"File not found"}}`))
+	})
+	_, err := d.GetFile(context.Background(), "tok", "gone")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestMapStatusNotFound(t *testing.T) {
+	err := mapStatus(http.StatusNotFound, []byte(`{"error":{"message":"nope"}}`))
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}

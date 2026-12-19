@@ -1,0 +1,133 @@
+// Package gallery implements the photographer's galleries: each one is a
+// folder in their own Google Drive plus a row in the database.
+package gallery
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"palla/internal/db"
+	"palla/internal/google"
+	"palla/internal/media"
+)
+
+var (
+	ErrNotFound         = errors.New("gallery: not found")
+	ErrInvalid          = errors.New("gallery: invalid input")
+	ErrUnsupportedType  = errors.New("gallery: unsupported file type")
+	ErrTooLarge         = errors.New("gallery: file too large")
+	ErrSizesMissing     = errors.New("gallery: web-sized copies missing")
+	ErrUploadIncomplete = errors.New("gallery: upload incomplete")
+)
+
+// Drive is the part of the Google Drive client the service uses.
+type Drive interface {
+	google.RootFolders
+	StartResumableUpload(ctx context.Context, accessToken string, req google.UploadRequest) (string, error)
+	GetFile(ctx context.Context, accessToken, id string) (google.FileInfo, error)
+}
+
+// Tokens yields a fresh Drive access token for a user.
+type Tokens interface {
+	Access(ctx context.Context, userID uuid.UUID) (string, error)
+}
+
+var (
+	_ Drive  = (*google.Drive)(nil)
+	_ Tokens = (*google.Tokens)(nil)
+)
+
+// Service holds the gallery operations.
+type Service struct {
+	Q        *db.Queries
+	Tokens   Tokens
+	Drive    Drive
+	Media    *media.Store
+	RootName string
+}
+
+const maxTitleRunes = 100
+
+// Create makes a Drive folder for the gallery under the owner's root folder
+// and records the gallery.
+func (s *Service) Create(ctx context.Context, ownerID uuid.UUID, title string) (db.Gallery, error) {
+	title = strings.TrimSpace(title)
+	if n := utf8.RuneCountInString(title); n < 1 || n > maxTitleRunes {
+		return db.Gallery{}, fmt.Errorf("%w: title must be 1-%d characters", ErrInvalid, maxTitleRunes)
+	}
+	token, err := s.Tokens.Access(ctx, ownerID)
+	if err != nil {
+		return db.Gallery{}, err
+	}
+	root, err := google.EnsureRootFolder(ctx, s.Q, s.Drive, ownerID, token, s.RootName)
+	if err != nil {
+		return db.Gallery{}, mapDriveErr(err)
+	}
+	folderID, err := s.Drive.CreateFolder(ctx, token, title, root)
+	if err != nil {
+		return db.Gallery{}, mapDriveErr(fmt.Errorf("create gallery folder: %w", err))
+	}
+	slug, err := newSlug()
+	if err != nil {
+		return db.Gallery{}, err
+	}
+	return s.Q.CreateGallery(ctx, db.CreateGalleryParams{
+		OwnerID: ownerID, Slug: slug, Title: title, DriveFolderID: folderID,
+	})
+}
+
+// List returns the owner's galleries, newest first, with ready-photo counts.
+func (s *Service) List(ctx context.Context, ownerID uuid.UUID) ([]db.ListGalleriesRow, error) {
+	return s.Q.ListGalleries(ctx, ownerID)
+}
+
+// Get returns one of the owner's galleries with its ready photos.
+func (s *Service) Get(ctx context.Context, ownerID, galleryID uuid.UUID) (db.Gallery, []db.Photo, error) {
+	g, err := s.Q.GetGallery(ctx, db.GetGalleryParams{ID: galleryID, OwnerID: ownerID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Gallery{}, nil, ErrNotFound
+	}
+	if err != nil {
+		return db.Gallery{}, nil, err
+	}
+	photos, err := s.Q.ListReadyPhotos(ctx, g.ID)
+	if err != nil {
+		return db.Gallery{}, nil, err
+	}
+	return g, photos, nil
+}
+
+// mapDriveErr turns a rejected token into ErrReconnect; other errors pass through.
+func mapDriveErr(err error) error {
+	if errors.Is(err, google.ErrUnauthorized) {
+		return fmt.Errorf("%w: %v", google.ErrReconnect, err)
+	}
+	return err
+}
+
+const slugAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+// newSlug returns 12 random alphanumerics, rejecting bytes >= 248 (the largest
+// multiple of 62 below 256) so every character is equally likely.
+func newSlug() (string, error) {
+	out := make([]byte, 0, 12)
+	buf := make([]byte, 24)
+	for len(out) < 12 {
+		if _, err := rand.Read(buf); err != nil {
+			return "", fmt.Errorf("slug: %w", err)
+		}
+		for _, b := range buf {
+			if b < 248 && len(out) < 12 {
+				out = append(out, slugAlphabet[int(b)%len(slugAlphabet)])
+			}
+		}
+	}
+	return string(out), nil
+}

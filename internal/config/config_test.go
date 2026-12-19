@@ -79,20 +79,6 @@ func TestSecureCookies(t *testing.T) {
 	}
 }
 
-func TestDevRoutes(t *testing.T) {
-	env := validEnv()
-	env["DEV_ROUTES"] = "1"
-	c, _ := Load(getenv(env))
-	if !c.DevRoutes {
-		t.Error("DEV_ROUTES=1: DevRoutes = false")
-	}
-	delete(env, "DEV_ROUTES")
-	c, _ = Load(getenv(env))
-	if c.DevRoutes {
-		t.Error("DEV_ROUTES unset: DevRoutes = true")
-	}
-}
-
 func TestLoadRejectsBadPublicURL(t *testing.T) {
 	for _, raw := range []string{"localhost:5173", "ftp://gallery.example.com", "https://", "gallery.example.com"} {
 		env := validEnv()

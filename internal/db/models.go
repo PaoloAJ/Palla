@@ -8,7 +8,21 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type Gallery struct {
+	ID            uuid.UUID
+	OwnerID       uuid.UUID
+	Slug          string
+	Title         string
+	DriveFolderID string
+	PasswordHash  *string
+	Downloads     bool
+	ExpiresAt     *time.Time
+	CoverPhotoID  pgtype.UUID
+	CreatedAt     time.Time
+}
 
 type GoogleCredential struct {
 	UserID        uuid.UUID
@@ -18,6 +32,21 @@ type GoogleCredential struct {
 	RootFolderID  *string
 	Status        string
 	UpdatedAt     time.Time
+}
+
+type Photo struct {
+	ID          uuid.UUID
+	GalleryID   uuid.UUID
+	DriveFileID *string
+	Filename    string
+	Mime        string
+	Bytes       int64
+	Width       int32
+	Height      int32
+	TakenAt     *time.Time
+	Position    int32
+	Status      string
+	CreatedAt   time.Time
 }
 
 type Session struct {

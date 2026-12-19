@@ -6,7 +6,11 @@ import Home from './Home'
 function mockMe(status: number, body?: unknown) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => new Response(body ? JSON.stringify(body) : null, { status })),
+    vi.fn(async (url: string) =>
+      url === '/api/galleries'
+        ? new Response(JSON.stringify({ galleries: [] }), { status: 200 })
+        : new Response(body ? JSON.stringify(body) : null, { status }),
+    ),
   )
 }
 
@@ -67,7 +71,9 @@ describe('Home', () => {
     const fetchMock = vi.fn(async (url: string) =>
       url === '/api/me'
         ? new Response(JSON.stringify({ id: 'u1', email: 'photo@example.com', name: 'Photo' }), { status: 200 })
-        : new Response(null, { status: 204 }),
+        : url === '/api/galleries'
+          ? new Response(JSON.stringify({ galleries: [] }), { status: 200 })
+          : new Response(null, { status: 204 }),
     )
     vi.stubGlobal('fetch', fetchMock)
     renderAt('/')
