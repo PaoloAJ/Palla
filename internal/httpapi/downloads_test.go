@@ -12,7 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 
+	"palla/internal/gallery"
 	"palla/internal/google"
 )
 
@@ -331,4 +333,40 @@ func TestDownloadAllLinkVisibility(t *testing.T) {
 	if rec := e.do(nil, "GET", "/g/"+slug, nil); strings.Contains(rec.Body.String(), "Download all") {
 		t.Error("locked gallery shows Download all")
 	}
+}
+
+// brokenDrive serves every original as a body of unknown length that fails
+// after some bytes, as when Drive drops the connection mid-file.
+type brokenDrive struct{ gallery.Drive }
+
+func (brokenDrive) Download(ctx context.Context, accessToken, id string) (io.ReadCloser, int64, error) {
+	body := io.MultiReader(bytes.NewReader(bytes.Repeat([]byte("x"), 256<<10)), iotest.ErrReader(errors.New("drive went away")))
+	return io.NopCloser(body), -1, nil
+}
+
+// Without a Content-Length, a single original cut short must drop the
+// connection too, or the client keeps a truncated photo that looks complete.
+func TestDownloadPhotoAbortsConnectionMidStream(t *testing.T) {
+	quietLogs(t)
+	e := newEnv(t)
+	_, photo := e.readyPhoto(t)
+	e.svc.Drive = brokenDrive{e.svc.Drive}
+
+	srv := httptest.NewServer(e.h)
+	defer srv.Close()
+	resp, err := srv.Client().Get(srv.URL + "/dl/photo/" + photo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	if resp.ContentLength != -1 {
+		t.Fatalf("Content-Length = %d, want none", resp.ContentLength)
+	}
+	if _, err := io.ReadAll(resp.Body); err == nil {
+		t.Fatal("body ended cleanly; want the connection dropped")
+	}
+	srv.Close() // wait for the handler before the test's transaction is touched again
 }
