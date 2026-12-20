@@ -32,6 +32,9 @@ body {
 }
 
 #controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   color: var(--ink-2);
 }
 

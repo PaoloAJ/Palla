@@ -32,6 +32,10 @@
   cursor: pointer;
 }
 
+.text-button:hover:enabled {
+  text-decoration: underline;
+}
+
 .text-button:disabled {
   color: var(--ink-2);
   cursor: default;
@@ -118,6 +122,10 @@
   text-decoration: none;
 }
 
+.sign-in-button:hover {
+  text-decoration: underline;
+}
+
 .gallery-title {
   margin: 0;
   font-family: var(--serif);
@@ -141,6 +149,8 @@
 }
 
 .drop {
+  /* Anchors the visually hidden file input, so focusing it can't scroll the page. */
+  position: relative;
   margin: 24px 0;
   padding: 24px;
   background: var(--surface);
@@ -173,8 +183,7 @@
   cursor: pointer;
 }
 
-.drop input[type='file']:focus-visible + label,
-.drop label:focus-within {
+.drop input[type='file']:focus-visible + label {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

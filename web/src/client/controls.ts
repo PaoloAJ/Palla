@@ -12,10 +12,11 @@ function mountToggle(
   current: () => string,
   choose: (value: string) => void,
 ): void {
-  const span = document.createElement('span')
+  const doc = container.ownerDocument
+  const span = doc.createElement('span')
   span.className = 'theme-control'
   const buttons = choices.map((c) => {
-    const b = document.createElement('button')
+    const b = doc.createElement('button')
     b.type = 'button'
     b.textContent = c.label
     b.addEventListener('click', () => {
@@ -91,6 +92,5 @@ export function mountControls(doc: Document = document): void {
   if (!container) return
   const root = doc.documentElement
   mountViewControl(container, root)
-  container.append(' ')
   mountThemeControl(container, root)
 }

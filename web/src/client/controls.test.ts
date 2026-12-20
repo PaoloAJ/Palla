@@ -64,6 +64,10 @@ test('mountControls fills #controls with both controls', () => {
   expect(c.querySelectorAll('.theme-control')).toHaveLength(2)
   expect(button(c, 'Reel')).toBeTruthy()
   expect(button(c, 'Dark')).toBeTruthy()
+  // Spacing comes from CSS, not a text node between the controls.
+  expect([...c.childNodes].every((n) => n.nodeType === Node.ELEMENT_NODE)).toBe(true)
+  // Built by the page's own document, not the global one.
+  expect(button(c, 'Reel').ownerDocument).toBe(doc)
 })
 
 test('mountControls does nothing on pages without #controls', () => {
@@ -94,6 +98,13 @@ test('a page that starts as a reel loads full-width images', () => {
 
 test('a page that starts as a grid keeps the grid sizes', () => {
   const { root, imgs } = photoRoot()
+  mountViewControl(document.createElement('div'), root, memoryStorage())
+  expect(imgs().map((i) => i.getAttribute('sizes'))).toEqual([GRID_SIZES, GRID_SIZES])
+})
+
+test('a grid page puts the grid sizes back on tiles served with reel sizes', () => {
+  const { root, imgs } = photoRoot()
+  imgs()[0].setAttribute('sizes', '(min-width: 640px) 300px, 100vw')
   mountViewControl(document.createElement('div'), root, memoryStorage())
   expect(imgs().map((i) => i.getAttribute('sizes'))).toEqual([GRID_SIZES, GRID_SIZES])
 })
