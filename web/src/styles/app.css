@@ -217,3 +217,168 @@
 .upload-done {
   color: var(--ink-2);
 }
+
+/* The photographer's grid puts controls under each photo; the shared tile
+   height comes from its width, so the photo shrinks to make room. */
+.grid.manage > li {
+  display: flex;
+  flex-direction: column;
+}
+
+.grid.manage img,
+.grid.manage .photo-placeholder {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+}
+
+.photo-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  padding: 4px 0 0;
+  font-size: 0.875rem;
+  color: var(--ink-2);
+  background: var(--ground);
+}
+
+.photo-meta [role='alert'] {
+  flex-basis: 100%;
+}
+
+.photo-meta .text-button {
+  color: inherit;
+}
+
+.photo-meta .text-button:hover {
+  color: var(--ink);
+}
+
+.photo-missing {
+  color: var(--ink);
+}
+
+/* A missing photo has no image, so its filename names it; long names without
+   spaces still wrap inside narrow tiles. */
+.photo-name {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings h2 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.settings-section {
+  padding: 24px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-section p {
+  margin: 0 0 8px;
+}
+
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 16px;
+}
+
+.settings input[type='text'],
+.settings input[type='date'] {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  padding: 4px 0;
+  margin-left: 8px;
+}
+
+.settings input[type='checkbox'] {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0 8px 0 0;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: transparent;
+  vertical-align: -2px;
+  cursor: pointer;
+}
+
+.settings input[type='checkbox']:checked {
+  background: var(--plum);
+  border-color: var(--plum);
+}
+
+.settings input:focus-visible,
+.settings button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.settings .muted {
+  color: var(--ink-2);
+}
+
+.settings .field-hint {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+}
+
+.settings .danger {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.settings .danger:disabled {
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.plain-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.cover-picker {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.cover-picker button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.cover-picker button[aria-pressed='true'] {
+  border-color: var(--plum);
+}
+
+.cover-picker img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.selectable {
+  user-select: text;
+}

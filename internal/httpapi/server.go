@@ -5,9 +5,11 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"palla/internal/account"
 	"palla/internal/auth"
 	"palla/internal/clientpage"
 	"palla/internal/db"
@@ -22,14 +24,17 @@ type Deps struct {
 	SignIn    *google.SignIn
 	Web       fs.FS
 	Galleries *gallery.Service
+	Accounts  *account.Service
 	Client    *clientpage.Pages
+	// GalleryCookies is required whenever Client is set.
+	GalleryCookies *auth.GalleryCookies
 }
 
 // New returns the root handler.
 func New(d Deps) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
-	engine.Use(gin.Recovery())
+	engine.Use(recoverJSON())
 	engine.HandleMethodNotAllowed = true
 
 	healthz := func(c *gin.Context) {
@@ -50,12 +55,17 @@ func New(d Deps) http.Handler {
 	// Everything under /api needs a signed-in photographer.
 	api := engine.Group("/api", requireUser(d.Sessions))
 	api.GET("/me", d.me)
+	api.DELETE("/me", d.deleteAccount)
 	api.GET("/galleries", d.listGalleries)
 	api.POST("/galleries", d.createGallery)
 	api.GET("/galleries/:id", d.getGallery)
+	api.PATCH("/galleries/:id", d.patchGallery)
+	api.DELETE("/galleries/:id", d.deleteGallery)
+	api.GET("/galleries/:id/favorites", d.galleryFavorites)
 	api.POST("/galleries/:id/photos", d.registerPhoto)
 	api.PUT("/photos/:id/sizes/:size", d.putSize)
 	api.POST("/photos/:id/complete", d.completePhoto)
+	api.DELETE("/photos/:id", d.deletePhoto)
 
 	// Web-sized copies sit outside /api so <img> tags can use them. Owners see
 	// their own ready photos; anyone else, including a request with an invalid
@@ -63,11 +73,26 @@ func New(d Deps) http.Handler {
 	// same 404.
 	engine.GET("/img/:photoId/:size", optionalUser(d.Sessions), d.serveImg)
 
-	// Client gallery pages, rendered on the server.
+	// Client gallery pages, rendered on the server. The owner's session lets
+	// them past their own gallery's password.
 	if d.Client != nil {
-		page := func(c *gin.Context) { d.Client.Gallery(c.Writer, c.Request, c.Param("slug")) }
-		engine.GET("/g/:slug", page)
-		engine.HEAD("/g/:slug", page)
+		client := engine.Group("/g/:slug", optionalUser(d.Sessions))
+		client.GET("", d.galleryPage)
+		client.HEAD("", d.galleryPage)
+		client.POST("/unlock", d.unlock(newUnlockLimiter(time.Now)))
+		client.GET("/unlock", d.unlockGet)
+		client.HEAD("/unlock", d.unlockGet)
+		// JSON endpoints for the gallery page's script.
+		client.POST("/visitor", d.joinGallery)
+		client.PUT("/favorites/:photoId", d.setFavorite(true))
+		client.DELETE("/favorites/:photoId", d.setFavorite(false))
+	}
+
+	// Original files. Pages a browser navigates to, so refusals are HTML.
+	if d.Client != nil {
+		dl := engine.Group("/dl", optionalUser(d.Sessions))
+		dl.GET("/photo/:photoId", d.downloadPhoto)
+		dl.GET("/gallery/:file", d.downloadGallery)
 	}
 
 	engine.NoMethod(func(c *gin.Context) {

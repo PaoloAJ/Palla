@@ -26,3 +26,15 @@ SELECT sqlc.embed(g), u.name AS owner_name
 FROM galleries g
 JOIN users u ON u.id = g.owner_id
 WHERE g.slug = $1;
+
+-- name: UpdateGallerySettings :one
+UPDATE galleries
+SET password_hash = $3, downloads = $4, expires_at = $5, cover_photo_id = $6
+WHERE id = $1 AND owner_id = $2
+RETURNING *;
+
+-- name: DeleteGallery :execrows
+DELETE FROM galleries WHERE id = $1 AND owner_id = $2;
+
+-- name: ListGalleryIDsByOwner :many
+SELECT id FROM galleries WHERE owner_id = $1;

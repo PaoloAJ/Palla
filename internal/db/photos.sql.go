@@ -59,6 +59,67 @@ func (q *Queries) CreatePhoto(ctx context.Context, arg CreatePhotoParams) (Photo
 	return i, err
 }
 
+const deletePhoto = `-- name: DeletePhoto :exec
+DELETE FROM photos WHERE id = $1
+`
+
+func (q *Queries) DeletePhoto(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePhoto, id)
+	return err
+}
+
+const getDownloadPhoto = `-- name: GetDownloadPhoto :one
+SELECT p.id, p.gallery_id, p.drive_file_id, p.filename, p.mime, p.bytes, p.width, p.height, p.taken_at, p.position, p.status, p.created_at, g.owner_id, g.slug, g.downloads, g.expires_at, g.password_hash
+FROM photos p
+JOIN galleries g ON g.id = p.gallery_id
+WHERE p.id = $1
+`
+
+type GetDownloadPhotoRow struct {
+	ID           uuid.UUID
+	GalleryID    uuid.UUID
+	DriveFileID  *string
+	Filename     string
+	Mime         string
+	Bytes        int64
+	Width        int32
+	Height       int32
+	TakenAt      *time.Time
+	Position     int32
+	Status       string
+	CreatedAt    time.Time
+	OwnerID      uuid.UUID
+	Slug         string
+	Downloads    bool
+	ExpiresAt    *time.Time
+	PasswordHash *string
+}
+
+func (q *Queries) GetDownloadPhoto(ctx context.Context, id uuid.UUID) (GetDownloadPhotoRow, error) {
+	row := q.db.QueryRow(ctx, getDownloadPhoto, id)
+	var i GetDownloadPhotoRow
+	err := row.Scan(
+		&i.ID,
+		&i.GalleryID,
+		&i.DriveFileID,
+		&i.Filename,
+		&i.Mime,
+		&i.Bytes,
+		&i.Width,
+		&i.Height,
+		&i.TakenAt,
+		&i.Position,
+		&i.Status,
+		&i.CreatedAt,
+		&i.OwnerID,
+		&i.Slug,
+		&i.Downloads,
+		&i.ExpiresAt,
+		&i.PasswordHash,
+	)
+	return i, err
+}
+
 const getOwnedPhoto = `-- name: GetOwnedPhoto :one
 SELECT p.id, p.gallery_id, p.drive_file_id, p.filename, p.mime, p.bytes, p.width, p.height, p.taken_at, p.position, p.status, p.created_at, g.drive_folder_id AS gallery_folder_id
 FROM photos p
@@ -108,19 +169,46 @@ func (q *Queries) GetOwnedPhoto(ctx context.Context, arg GetOwnedPhotoParams) (G
 	return i, err
 }
 
+const getReadyPhotoInGallery = `-- name: GetReadyPhotoInGallery :one
+SELECT id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at FROM photos WHERE id = $1 AND gallery_id = $2 AND status = 'ready'
+`
+
+type GetReadyPhotoInGalleryParams struct {
+	ID        uuid.UUID
+	GalleryID uuid.UUID
+}
+
+func (q *Queries) GetReadyPhotoInGallery(ctx context.Context, arg GetReadyPhotoInGalleryParams) (Photo, error) {
+	row := q.db.QueryRow(ctx, getReadyPhotoInGallery, arg.ID, arg.GalleryID)
+	var i Photo
+	err := row.Scan(
+		&i.ID,
+		&i.GalleryID,
+		&i.DriveFileID,
+		&i.Filename,
+		&i.Mime,
+		&i.Bytes,
+		&i.Width,
+		&i.Height,
+		&i.TakenAt,
+		&i.Position,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getVisitorPhoto = `-- name: GetVisitorPhoto :one
-SELECT p.id, p.gallery_id, p.status, g.expires_at, g.password_hash
+SELECT p.id, p.status, g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at
 FROM photos p
 JOIN galleries g ON g.id = p.gallery_id
 WHERE p.id = $1
 `
 
 type GetVisitorPhotoRow struct {
-	ID           uuid.UUID
-	GalleryID    uuid.UUID
-	Status       string
-	ExpiresAt    *time.Time
-	PasswordHash *string
+	ID      uuid.UUID
+	Status  string
+	Gallery Gallery
 }
 
 func (q *Queries) GetVisitorPhoto(ctx context.Context, id uuid.UUID) (GetVisitorPhotoRow, error) {
@@ -128,12 +216,58 @@ func (q *Queries) GetVisitorPhoto(ctx context.Context, id uuid.UUID) (GetVisitor
 	var i GetVisitorPhotoRow
 	err := row.Scan(
 		&i.ID,
-		&i.GalleryID,
 		&i.Status,
-		&i.ExpiresAt,
-		&i.PasswordHash,
+		&i.Gallery.ID,
+		&i.Gallery.OwnerID,
+		&i.Gallery.Slug,
+		&i.Gallery.Title,
+		&i.Gallery.DriveFolderID,
+		&i.Gallery.PasswordHash,
+		&i.Gallery.Downloads,
+		&i.Gallery.ExpiresAt,
+		&i.Gallery.CoverPhotoID,
+		&i.Gallery.CreatedAt,
 	)
 	return i, err
+}
+
+const listOwnerPhotos = `-- name: ListOwnerPhotos :many
+SELECT id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at FROM photos
+WHERE gallery_id = $1 AND status IN ('ready', 'missing')
+ORDER BY position, created_at
+`
+
+func (q *Queries) ListOwnerPhotos(ctx context.Context, galleryID uuid.UUID) ([]Photo, error) {
+	rows, err := q.db.Query(ctx, listOwnerPhotos, galleryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Photo
+	for rows.Next() {
+		var i Photo
+		if err := rows.Scan(
+			&i.ID,
+			&i.GalleryID,
+			&i.DriveFileID,
+			&i.Filename,
+			&i.Mime,
+			&i.Bytes,
+			&i.Width,
+			&i.Height,
+			&i.TakenAt,
+			&i.Position,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listReadyPhotos = `-- name: ListReadyPhotos :many
@@ -173,6 +307,15 @@ func (q *Queries) ListReadyPhotos(ctx context.Context, galleryID uuid.UUID) ([]P
 		return nil, err
 	}
 	return items, nil
+}
+
+const markPhotoMissing = `-- name: MarkPhotoMissing :exec
+UPDATE photos SET status = 'missing' WHERE id = $1
+`
+
+func (q *Queries) MarkPhotoMissing(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markPhotoMissing, id)
+	return err
 }
 
 const markPhotoReady = `-- name: MarkPhotoReady :one

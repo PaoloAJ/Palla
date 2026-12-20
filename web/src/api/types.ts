@@ -4,6 +4,9 @@ export type Me = { id: string; email: string; name: string }
 export type Gallery = {
   id: string; slug: string; title: string; createdAt: string; photoCount: number
   coverPhotoId: string | null
+  hasPassword: boolean
+  downloads: boolean
+  expiresAt: string | null
 }
 export type Photo = {
   id: string
@@ -12,5 +15,8 @@ export type Photo = {
   height: number
   takenAt: string | null
   position: number
+  status: 'ready' | 'missing'
 }
 export type SizeName = 's' | 'm' | 'l'
+
+export type VisitorPicks = { email: string; since: string; photos: { id: string; filename: string }[] }

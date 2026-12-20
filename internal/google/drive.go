@@ -105,6 +105,41 @@ func (d *Drive) GetFile(ctx context.Context, accessToken, id string) (FileInfo, 
 	return FileInfo{ID: f.Id, Size: f.Size, Parents: f.Parents, Trashed: f.Trashed}, nil
 }
 
+// Download opens a file's content. The caller closes the returned body. The size
+// is the response's Content-Length, or -1 when Drive didn't send one. A trashed
+// file is ErrNotFound: Drive still serves its bytes by ID, but the photographer
+// deleted it.
+func (d *Drive) Download(ctx context.Context, accessToken, id string) (io.ReadCloser, int64, error) {
+	svc, err := d.service(ctx, accessToken)
+	if err != nil {
+		return nil, 0, err
+	}
+	meta, err := svc.Files.Get(id).Fields("trashed").Context(ctx).Do()
+	if err != nil {
+		return nil, 0, mapAPIError(err)
+	}
+	if meta.Trashed {
+		return nil, 0, fmt.Errorf("%w: file %s is in the trash", ErrNotFound, id)
+	}
+	resp, err := svc.Files.Get(id).Context(ctx).Download()
+	if err != nil {
+		return nil, 0, mapAPIError(err)
+	}
+	return resp.Body, resp.ContentLength, nil
+}
+
+// Trash moves a file or folder to the Drive trash.
+func (d *Drive) Trash(ctx context.Context, accessToken, id string) error {
+	svc, err := d.service(ctx, accessToken)
+	if err != nil {
+		return err
+	}
+	if _, err := svc.Files.Update(id, &drive.File{Trashed: true}).Fields("id").Context(ctx).Do(); err != nil {
+		return mapAPIError(err)
+	}
+	return nil
+}
+
 // UploadRequest describes a file the browser is about to upload.
 type UploadRequest struct {
 	Name, MimeType, ParentID string

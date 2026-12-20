@@ -111,4 +111,12 @@ describe('Home', () => {
     expect(await screen.findByText("Couldn't sign out. Please try again.")).toBeInTheDocument()
     expect(screen.getByText('Signed in as photo@example.com')).toBeInTheDocument()
   })
+
+  it('links to the account page when signed in', async () => {
+    mockMe(200, { id: 'u1', email: 'photo@example.com', name: 'Photo' })
+    renderAt('/')
+    const link = await screen.findByRole('link', { name: 'Account' })
+    expect(link).toHaveAttribute('href', '/account')
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: 'Account' })).toBe(link)
+  })
 })

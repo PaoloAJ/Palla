@@ -410,3 +410,42 @@ func TestOpenCopy(t *testing.T) {
 		t.Errorf("missing file: err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestCompleteRejectsFileOfAnotherPhoto(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	ctx := context.Background()
+	g := newGallery(t, f)
+	a, _, err := f.svc.RegisterPhoto(ctx, f.owner.ID, g.ID, validInput(), "o")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := f.svc.RegisterPhoto(ctx, f.owner.ID, g.ID, validInput(), "o")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeAll(t, f, f.owner.ID, a.ID)
+	writeAll(t, f, f.owner.ID, b.ID)
+	f.drive.Files = map[string]google.FileInfo{"file-1": {ID: "file-1", Size: 1000, Parents: []string{g.DriveFolderID}}}
+	if _, err := f.svc.Complete(ctx, f.owner.ID, a.ID, "file-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The unique violation aborts a transaction, so run B in a savepoint.
+	sp, err := f.tx.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := *f.svc
+	svc.Q = db.New(sp)
+	_, err = svc.Complete(ctx, f.owner.ID, b.ID, "file-1")
+	if !errors.Is(err, gallery.ErrUploadIncomplete) {
+		t.Fatalf("err = %v, want ErrUploadIncomplete", err)
+	}
+	if err := sp.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	row, err := f.q.GetOwnedPhoto(ctx, db.GetOwnedPhotoParams{ID: b.ID, OwnerID: f.owner.ID})
+	if err != nil || row.Status != "uploading" || row.DriveFileID != nil {
+		t.Errorf("b = %+v, %v", row, err)
+	}
+}

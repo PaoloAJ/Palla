@@ -34,11 +34,28 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   const prevButton = textButton('Previous', prev)
   const nextButton = textButton('Next', next)
   const closeButton = textButton('Close', close)
+  // The server marks the grid when the visitor may download originals.
+  let download: HTMLAnchorElement | null = null
+  if (grid.dataset.downloads === 'true') {
+    download = document.createElement('a')
+    download.className = 'viewer-download'
+    download.textContent = 'Download'
+  }
   const bar = document.createElement('div')
   bar.className = 'viewer-bar'
-  bar.append(count, prevButton, nextButton, closeButton)
+  bar.append(count, prevButton, nextButton, ...(download ? [download] : []), closeButton)
   el.append(img, bar)
   document.body.append(el)
+
+  // With the favorites filter on, hidden tiles are skipped. The open photo may
+  // itself have been un-hearted; it stays, only stepping avoids hidden tiles.
+  const filtered = () => grid.dataset.filter === 'favorites'
+  const visible = (i: number) =>
+    !filtered() || links[i].closest('li')?.querySelector('.heart')?.getAttribute('aria-pressed') === 'true'
+  function neighbor(i: number, by: number): number {
+    for (let n = i + by; n >= 0 && n < links.length; n += by) if (visible(n)) return n
+    return -1
+  }
 
   function show(i: number) {
     const changed = current !== -1 && !el.hidden
@@ -46,16 +63,17 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     img.srcset = srcset(id(i))
     img.alt = links[i].querySelector('img')?.alt ?? ''
     count.textContent = `${i + 1} / ${links.length}`
-    prevButton.disabled = i === 0
-    nextButton.disabled = i === links.length - 1
+    download?.setAttribute('href', '/dl/photo/' + id(i))
+    prevButton.disabled = neighbor(i, -1) === -1
+    nextButton.disabled = neighbor(i, 1) === -1
     if (changed) {
       // Restart the photo-change fade.
       img.classList.remove('viewer-change')
       void img.offsetWidth
       img.classList.add('viewer-change')
     }
-    for (const n of [i - 1, i + 1]) {
-      if (n < 0 || n >= links.length) continue
+    for (const n of [neighbor(i, -1), neighbor(i, 1)]) {
+      if (n === -1) continue
       const pre = new Image()
       pre.sizes = '100vw'
       pre.srcset = srcset(id(n))
@@ -83,8 +101,9 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   }
 
   function step(by: number) {
-    const i = current + by
-    if (el.hidden || i < 0 || i >= links.length) return
+    if (el.hidden) return
+    const i = neighbor(current, by)
+    if (i === -1) return
     show(i)
     history.replaceState({ viewer: true }, '', '#p=' + id(i))
   }
@@ -119,10 +138,12 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     else if (e.key === 'Escape') close()
     else if (e.key === 'Tab') {
       e.preventDefault()
-      const buttons = [prevButton, nextButton, closeButton].filter((b) => !b.disabled)
-      const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
-      const to = at === -1 ? 0 : (at + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length
-      buttons[to].focus()
+      const stops = ([prevButton, nextButton, download, closeButton] as (HTMLElement | null)[]).filter(
+        (b): b is HTMLElement => b !== null && !(b instanceof HTMLButtonElement && b.disabled),
+      )
+      const at = stops.indexOf(document.activeElement as HTMLElement)
+      const to = at === -1 ? 0 : (at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length
+      stops[to].focus()
     }
   }
 

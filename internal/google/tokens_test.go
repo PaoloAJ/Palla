@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -202,5 +203,64 @@ func TestExpiredCacheRefreshes(t *testing.T) {
 	f.cache(t, "stale", f.now.Add(-time.Minute))
 	if got, err := f.tokens.Access(context.Background(), f.userID); err != nil || got != "new-access" {
 		t.Fatalf("Access = %q, %v; want new-access", got, err)
+	}
+}
+
+func (f *tokenFixture) revokeServer(t *testing.T, status int, body string, gotToken *string) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" {
+			t.Errorf("request = %s %s", r.Method, r.Header.Get("Content-Type"))
+		}
+		_ = r.ParseForm()
+		if gotToken != nil {
+			*gotToken = r.PostForm.Get("token")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	f.tokens.RevokeURL = srv.URL
+}
+
+func TestRevokePostsRefreshToken(t *testing.T) {
+	f := newTokenFixture(t, 200, `{}`)
+	var got string
+	f.revokeServer(t, 200, `{}`, &got)
+	if err := f.tokens.Revoke(context.Background(), f.userID); err != nil {
+		t.Fatal(err)
+	}
+	if got != "refresh-1" {
+		t.Fatalf("token = %q", got)
+	}
+}
+
+func TestRevokeAlreadyRevokedIsNil(t *testing.T) {
+	f := newTokenFixture(t, 200, `{}`)
+	f.revokeServer(t, 400, `{"error":"invalid_token","error_description":"Token expired or revoked"}`, nil)
+	if err := f.tokens.Revoke(context.Background(), f.userID); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRevokeNoCredentialIsNil(t *testing.T) {
+	f := newTokenFixture(t, 200, `{}`)
+	f.revokeServer(t, 500, `{}`, nil)
+	if err := f.tokens.Revoke(context.Background(), uuid.New()); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRevokeServerErrorReturnsError(t *testing.T) {
+	f := newTokenFixture(t, 200, `{}`)
+	f.revokeServer(t, 500, `{}`, nil)
+	err := f.tokens.Revoke(context.Background(), f.userID)
+	if err == nil || !strings.Contains(err.Error(), "500") {
+		t.Fatalf("err = %v, want one mentioning 500", err)
+	}
+	f.revokeServer(t, 400, `{"error":"invalid_request"}`, nil)
+	if err := f.tokens.Revoke(context.Background(), f.userID); err == nil {
+		t.Fatal("other 400 should be an error")
 	}
 }

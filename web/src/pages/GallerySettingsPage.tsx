@@ -1,0 +1,190 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { api, errorCode } from '../api/client'
+import type { SettingsPatch } from '../api/client'
+import type { Gallery, Photo } from '../api/types'
+import ErrorMessage from '../components/ErrorMessage'
+import PageHeader from '../components/PageHeader'
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+// expiresAt is the start of the day after the last open day, so show the day before it.
+function lastOpenDay(expiresAt: string | null): string {
+  if (!expiresAt) return ''
+  const d = new Date(expiresAt)
+  d.setDate(d.getDate() - 1)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+// "Open through that day" means closing at the start of the next local day.
+function closingInstant(day: string): string {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(y, m - 1, d + 1).toISOString()
+}
+
+export default function GallerySettingsPage() {
+  const { id = '' } = useParams()
+  const navigate = useNavigate()
+  const [gallery, setGallery] = useState<Gallery | null>(null)
+  const [photos, setPhotos] = useState<Photo[]>([])
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [password, setPassword] = useState('')
+  const passwordHint = useId()
+  // What the date field shows while typing; null means follow the saved expiry.
+  const [dateDraft, setDateDraft] = useState<string | null>(null)
+  const latest = useRef(0)
+
+  useEffect(() => {
+    api.getGallery(id).then(
+      (res) => {
+        setGallery(res.gallery)
+        setPhotos(res.photos.filter((p) => p.status === 'ready').sort((a, b) => a.position - b.position))
+      },
+      () => setLoadFailed(true),
+    )
+  }, [id])
+
+  async function save(patch: SettingsPatch): Promise<boolean> {
+    setError(null)
+    const mine = ++latest.current
+    try {
+      const updated = await api.updateSettings(id, patch)
+      // A newer save has started; its response is the one to show.
+      if (mine !== latest.current) return false
+      setGallery(updated)
+      return true
+    } catch (err) {
+      if (mine === latest.current) setError(errorCode(err))
+      return false
+    }
+  }
+
+  async function changeDate(value: string) {
+    setDateDraft(value)
+    // Browsers emit partial years (0002, 0020) while typing; only save a plausible full date.
+    const m = /^(\d{4})-\d{2}-\d{2}$/.exec(value)
+    if (!m || Number(m[1]) < 2000) return
+    if (await save({ expiresAt: closingInstant(value) })) setDateDraft(null)
+  }
+
+  async function removeExpiry() {
+    setDateDraft(null)
+    await save({ expiresAt: null })
+  }
+
+  async function setPasswordClicked() {
+    if (await save({ password })) setPassword('')
+  }
+
+  async function remove() {
+    if (!window.confirm('Delete this gallery? Its photos move to your Google Drive trash.')) return
+    setError(null)
+    try {
+      await api.deleteGallery(id)
+    } catch (err) {
+      setError(errorCode(err))
+      return
+    }
+    navigate('/')
+  }
+
+  return (
+    <>
+      <PageHeader backTo={`/galleries/${id}`} backLabel="Back to gallery" />
+      <main className="page settings">
+        {loadFailed && <p role="alert">Couldn't load this gallery.</p>}
+        {error && (
+          <p>
+            <ErrorMessage code={error} fallback="Couldn't save. Please try again." />
+          </p>
+        )}
+        {gallery && (
+          <>
+            <h1 className="gallery-title">{gallery.title}</h1>
+
+            <section className="settings-section">
+              <h2>Password</h2>
+              <p>{gallery.hasPassword ? 'This gallery has a password.' : 'No password.'}</p>
+              <div className="settings-row">
+                <label>
+                  New password
+                  <input
+                    type="text"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="off"
+                    aria-describedby={passwordHint}
+                  />
+                </label>
+                <button type="button" className="text-button" onClick={setPasswordClicked}>
+                  Set password
+                </button>
+                <button type="button" className="text-button" onClick={() => save({ password: null })}>
+                  Remove password
+                </button>
+              </div>
+              <p id={passwordHint} className="muted field-hint">
+                4 to 128 characters.
+              </p>
+            </section>
+
+            <section className="settings-section">
+              <h2>Expiry</h2>
+              <div className="settings-row">
+                <label>
+                  Open until
+                  <input
+                    type="date"
+                    value={dateDraft ?? lastOpenDay(gallery.expiresAt)}
+                    onChange={(e) => changeDate(e.target.value)}
+                  />
+                </label>
+                <button type="button" className="text-button" onClick={removeExpiry}>
+                  Remove expiry
+                </button>
+              </div>
+            </section>
+
+            <section className="settings-section">
+              <h2>Downloads</h2>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={gallery.downloads}
+                  onChange={(e) => save({ downloads: e.target.checked })}
+                />
+                Let clients download photos
+              </label>
+            </section>
+
+            <section className="settings-section">
+              <h2>Cover</h2>
+              <ul className="cover-picker">
+                {photos.map((p) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      aria-pressed={gallery.coverPhotoId === p.id}
+                      aria-label="Use as cover"
+                      onClick={() => save({ coverPhotoId: p.id })}
+                    >
+                      <img src={`/img/${p.id}/s`} alt={p.filename} loading="lazy" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            <section className="settings-section">
+              <h2>Delete gallery</h2>
+              <button type="button" className="text-button danger" onClick={remove}>
+                Delete gallery
+              </button>
+            </section>
+          </>
+        )}
+      </main>
+    </>
+  )
+}

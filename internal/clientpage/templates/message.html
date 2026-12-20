@@ -1,0 +1,13 @@
+{{define "content" -}}
+<header class="page-header">
+<div class="heading">
+<h1>{{.Title}}</h1>
+</div>
+</header>
+<main class="notice">
+<p>{{.Error}}</p>
+{{- if .Slug}}
+<p><a href="/g/{{.Slug}}">Back to the gallery</a></p>
+{{- end}}
+</main>
+{{- end}}

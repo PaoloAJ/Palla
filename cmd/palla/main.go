@@ -15,6 +15,7 @@ import (
 
 	"github.com/joho/godotenv"
 
+	"palla/internal/account"
 	"palla/internal/auth"
 	"palla/internal/clientpage"
 	"palla/internal/config"
@@ -86,9 +87,10 @@ func serve() error {
 	}
 
 	store := &media.Store{Dir: cfg.MediaDir}
+	tokens := &google.Tokens{Q: q, Key: cfg.TokenKey, OAuth: signIn.OAuth}
 	galleries := &gallery.Service{
 		Q:        q,
-		Tokens:   &google.Tokens{Q: q, Key: cfg.TokenKey, OAuth: signIn.OAuth},
+		Tokens:   tokens,
 		Drive:    drive,
 		Media:    store,
 		RootName: cfg.DriveRootName,
@@ -113,7 +115,8 @@ func serve() error {
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
 		Handler: httpapi.New(httpapi.Deps{Q: q, Sessions: sessions, SignIn: signIn, Web: webFS,
-			Galleries: galleries, Client: pages,
+			Galleries: galleries, Accounts: &account.Service{Q: q, Revoker: tokens, Media: store}, Client: pages,
+			GalleryCookies: &auth.GalleryCookies{Key: cfg.CookieKey, Secure: cfg.SecureCookies()},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

@@ -2,8 +2,13 @@ package google
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,7 +32,11 @@ type Tokens struct {
 	Key   []byte
 	OAuth *oauth2.Config
 	Now   func() time.Time
+	// RevokeURL is Google's token revocation endpoint; empty means production.
+	RevokeURL string
 }
+
+const defaultRevokeURL = "https://oauth2.googleapis.com/revoke"
 
 func (t *Tokens) now() time.Time {
 	if t.Now != nil {
@@ -83,4 +92,47 @@ func (t *Tokens) Access(ctx context.Context, userID uuid.UUID) (string, error) {
 		return "", err
 	}
 	return tok.AccessToken, nil
+}
+
+// Revoke asks Google to revoke the user's refresh token. A missing credential or
+// a token Google already considers invalid counts as success.
+func (t *Tokens) Revoke(ctx context.Context, userID uuid.UUID) error {
+	cred, err := t.Q.GetCredential(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	refresh, err := secret.Decrypt(t.Key, cred.RefreshToken)
+	if err != nil {
+		return fmt.Errorf("decrypt refresh token: %w", err)
+	}
+	endpoint := t.RevokeURL
+	if endpoint == "" {
+		endpoint = defaultRevokeURL
+	}
+	form := url.Values{"token": {string(refresh)}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		// The request error can embed the URL but not the form body.
+		return fmt.Errorf("revoke google token: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	if resp.StatusCode == http.StatusBadRequest {
+		var parsed struct{ Error string }
+		if json.Unmarshal(body, &parsed) == nil && parsed.Error == "invalid_token" {
+			return nil
+		}
+	}
+	return fmt.Errorf("revoke google token: google returned %d", resp.StatusCode)
 }

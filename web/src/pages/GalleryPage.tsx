@@ -29,6 +29,8 @@ export default function GalleryPage() {
   const [rows, setRows] = useState<Row[]>([])
   const [dragging, setDragging] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set())
+  const [deleteErrors, setDeleteErrors] = useState<Record<string, string>>({})
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const input = useRef<HTMLInputElement>(null)
   const states = useRef(new Map<number, UploadState>())
@@ -133,6 +135,24 @@ export default function GalleryPage() {
     )
   }
 
+  async function deletePhoto(p: Photo) {
+    if (!window.confirm(`Delete ${p.filename}? It moves to your Google Drive trash.`)) return
+    setDeleting((d) => new Set(d).add(p.id))
+    setDeleteErrors(({ [p.id]: _, ...rest }) => rest)
+    try {
+      await api.deletePhoto(p.id)
+      setPhotos((ps) => ps.filter((x) => x.id !== p.id))
+    } catch (err) {
+      setDeleteErrors((es) => ({ ...es, [p.id]: errorCode(err) }))
+    } finally {
+      setDeleting((d) => {
+        const next = new Set(d)
+        next.delete(p.id)
+        return next
+      })
+    }
+  }
+
   function onDrop(e: DragEvent) {
     e.preventDefault()
     setDragging(false)
@@ -148,6 +168,8 @@ export default function GalleryPage() {
     <main>
       <header className="app-header">
         <Link to="/" className="back-link">All galleries</Link>
+        <Link to={`/galleries/${id}/settings`}>Settings</Link>
+        <Link to={`/galleries/${id}/favorites`}>Favorites</Link>
         <ThemeControl />
       </header>
       <div className="page">
@@ -204,16 +226,38 @@ export default function GalleryPage() {
           ))}
         </ul>
       )}
-      <ul className="grid">
+      <ul className="grid manage">
         {photos.map((p) => (
           <li key={p.id} style={{ '--r': p.width / p.height } as CSSProperties}>
-            <img
-              src={`/img/${p.id}/s`}
-              alt={p.filename}
-              width={p.width}
-              height={p.height}
-              loading="lazy"
-            />
+            {p.status === 'missing' ? (
+              // /img serves only ready photos, so a missing one keeps its shape without a broken image.
+              <div className="photo-placeholder" role="img" aria-label={p.filename} />
+            ) : (
+              <img
+                src={`/img/${p.id}/s`}
+                alt={p.filename}
+                width={p.width}
+                height={p.height}
+                loading="lazy"
+              />
+            )}
+            <div className="photo-meta">
+              {p.status === 'missing' && (
+                <>
+                  <span className="photo-name">{p.filename}</span>
+                  <span className="photo-missing">Missing from Drive</span>
+                </>
+              )}
+              <button
+                type="button"
+                className="text-button"
+                disabled={deleting.has(p.id)}
+                onClick={() => void deletePhoto(p)}
+              >
+                Delete
+              </button>
+              {deleteErrors[p.id] && <ErrorMessage code={deleteErrors[p.id]} fallback="Couldn't delete. Please try again." />}
+            </div>
           </li>
         ))}
         <li className="grid-end" aria-hidden="true" />

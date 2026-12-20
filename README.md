@@ -4,7 +4,7 @@ Client photo galleries for photographers, with the originals stored in **your ow
 
 Share a gallery link with a client. They browse a fast photo grid, pick favorites, and download full-resolution photos. You don't pay for gallery storage, because the originals live in your Drive.
 
-> **Status:** milestone 2 done: photographers can create galleries and upload photos to their Drive. The client-facing gallery is next.
+> **Status:** milestone 3 done: clients can unlock galleries, pick favorites and download; photographers can manage settings and delete. Hardening and deploy are next.
 > See [docs/architecture.md](docs/architecture.md).
 
 ## What v1 does

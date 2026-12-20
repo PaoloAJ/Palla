@@ -48,6 +48,23 @@ func (q *Queries) CreateGallery(ctx context.Context, arg CreateGalleryParams) (G
 	return i, err
 }
 
+const deleteGallery = `-- name: DeleteGallery :execrows
+DELETE FROM galleries WHERE id = $1 AND owner_id = $2
+`
+
+type DeleteGalleryParams struct {
+	ID      uuid.UUID
+	OwnerID uuid.UUID
+}
+
+func (q *Queries) DeleteGallery(ctx context.Context, arg DeleteGalleryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteGallery, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getGallery = `-- name: GetGallery :one
 SELECT id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at FROM galleries WHERE id = $1 AND owner_id = $2
 `
@@ -168,4 +185,69 @@ func (q *Queries) ListGalleries(ctx context.Context, ownerID uuid.UUID) ([]ListG
 		return nil, err
 	}
 	return items, nil
+}
+
+const listGalleryIDsByOwner = `-- name: ListGalleryIDsByOwner :many
+SELECT id FROM galleries WHERE owner_id = $1
+`
+
+func (q *Queries) ListGalleryIDsByOwner(ctx context.Context, ownerID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listGalleryIDsByOwner, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const updateGallerySettings = `-- name: UpdateGallerySettings :one
+UPDATE galleries
+SET password_hash = $3, downloads = $4, expires_at = $5, cover_photo_id = $6
+WHERE id = $1 AND owner_id = $2
+RETURNING id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at
+`
+
+type UpdateGallerySettingsParams struct {
+	ID           uuid.UUID
+	OwnerID      uuid.UUID
+	PasswordHash *string
+	Downloads    bool
+	ExpiresAt    *time.Time
+	CoverPhotoID *uuid.UUID
+}
+
+func (q *Queries) UpdateGallerySettings(ctx context.Context, arg UpdateGallerySettingsParams) (Gallery, error) {
+	row := q.db.QueryRow(ctx, updateGallerySettings,
+		arg.ID,
+		arg.OwnerID,
+		arg.PasswordHash,
+		arg.Downloads,
+		arg.ExpiresAt,
+		arg.CoverPhotoID,
+	)
+	var i Gallery
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Slug,
+		&i.Title,
+		&i.DriveFolderID,
+		&i.PasswordHash,
+		&i.Downloads,
+		&i.ExpiresAt,
+		&i.CoverPhotoID,
+		&i.CreatedAt,
+	)
+	return i, err
 }

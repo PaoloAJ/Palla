@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"palla/internal/account"
 	"palla/internal/auth"
 	"palla/internal/clientpage"
 	"palla/internal/db"
@@ -25,12 +27,18 @@ import (
 var jpegBody = []byte{0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3}
 
 type env struct {
-	h      http.Handler
-	tx     pgx.Tx
-	drive  *gallerytest.FakeDrive
-	tokens *gallerytest.FakeTokens
-	owner  *http.Cookie
-	other  *http.Cookie
+	h       http.Handler
+	svc     *gallery.Service
+	ownerID uuid.UUID
+	tx      pgx.Tx
+	drive   *gallerytest.FakeDrive
+	tokens  *gallerytest.FakeTokens
+	owner   *http.Cookie
+	other   *http.Cookie
+	q       *db.Queries
+	store   *media.Store
+	revoker *fakeRevoker
+	login   func(sub string, withRoot bool) *http.Cookie
 }
 
 func newEnv(t *testing.T) *env {
@@ -42,10 +50,14 @@ func newEnv(t *testing.T) *env {
 	tokens := &gallerytest.FakeTokens{Token: "tok"}
 	store := &media.Store{Dir: t.TempDir()}
 
+	var ownerID uuid.UUID
 	login := func(sub string, withRoot bool) *http.Cookie {
 		u, err := q.UpsertUser(ctx, db.UpsertUserParams{GoogleSub: sub, Email: sub + "@example.com", Name: sub})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if sub == "owner" {
+			ownerID = u.ID
 		}
 		if withRoot {
 			if err := q.UpsertCredential(ctx, db.UpsertCredentialParams{UserID: u.ID, RefreshToken: []byte("x")}); err != nil {
@@ -62,15 +74,19 @@ func newEnv(t *testing.T) *env {
 		}
 		return rec.Result().Cookies()[0]
 	}
-	e := &env{drive: drive, tokens: tokens, tx: tx}
+	e := &env{drive: drive, tokens: tokens, tx: tx, q: q, store: store, revoker: &fakeRevoker{}, login: login}
 	e.owner = login("owner", true)
 	e.other = login("other", false)
+	e.ownerID = ownerID
 	svc := &gallery.Service{Q: q, Tokens: tokens, Drive: drive, Media: store, RootName: "Palla"}
+	e.svc = svc
 	pages, err := clientpage.New(svc, clientpage.Assets{Dev: true}, "https://palla.example", time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.h = New(Deps{Q: q, Sessions: s, Galleries: svc, Client: pages})
+	cookies := &auth.GalleryCookies{Key: []byte("0123456789abcdef0123456789abcdef")}
+	accounts := &account.Service{Q: q, Revoker: e.revoker, Media: store}
+	e.h = New(Deps{Q: q, Sessions: s, Galleries: svc, Client: pages, GalleryCookies: cookies, Accounts: accounts})
 	return e
 }
 
@@ -371,4 +387,139 @@ func TestErrorCodes(t *testing.T) {
 func TestDevRouteGone(t *testing.T) {
 	e := newEnv(t)
 	e.expect(t, e.do(e.owner, "POST", "/api/dev/upload-session", nil), http.StatusNotFound, "")
+}
+
+func TestCompleteRejectsFileOfAnotherPhoto(t *testing.T) {
+	e := newEnv(t)
+	_, first := e.readyPhoto(t)
+	if first == "" {
+		t.Fatal("no photo")
+	}
+	g := e.createGallery(t)
+	second := e.register(t, g.ID)
+	e.putAll(t, second)
+	e.drive.Mu.Lock()
+	used := "file-" + first // the Drive file readyPhoto completed the first photo with
+	e.drive.Files[used] = google.FileInfo{ID: used, Size: 1000, Parents: []string{e.drive.Sessions[len(e.drive.Sessions)-1].ParentID}}
+	e.drive.Mu.Unlock()
+	e.expect(t, e.do(e.owner, "POST", "/api/photos/"+second+"/complete", []byte(`{"driveFileId":"`+used+`"}`)), http.StatusConflict, "upload_incomplete")
+}
+
+func (e *env) dbPhoto(t *testing.T, galleryID string, status string) string {
+	t.Helper()
+	ctx := context.Background()
+	q := db.New(e.tx)
+	gid, err := uuid.Parse(galleryID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := q.CreatePhoto(ctx, db.CreatePhotoParams{GalleryID: gid, Filename: "p.jpg", Mime: "image/jpeg", Bytes: 1, Width: 1, Height: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "uploading" {
+		fid := "f" + p.ID.String()
+		if _, err := q.MarkPhotoReady(ctx, db.MarkPhotoReadyParams{ID: p.ID, DriveFileID: &fid}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status == "missing" {
+		if err := q.MarkPhotoMissing(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return p.ID.String()
+}
+
+func TestPatchGallerySettings(t *testing.T) {
+	e := newEnv(t)
+	g := e.createGallery(t)
+	photoID := e.dbPhoto(t, g.ID, "ready")
+	path := "/api/galleries/" + g.ID
+
+	rec := e.do(e.owner, "PATCH", path, []byte(`{"password":"secret1","downloads":false,"expiresAt":"2030-01-02T03:04:05Z","coverPhotoId":"`+photoID+`"}`))
+	e.expect(t, rec, http.StatusOK, "")
+	var raw map[string]any
+	decode(t, rec, &raw)
+	if _, ok := raw["passwordHash"]; ok || strings.Contains(rec.Body.String(), "argon2") {
+		t.Fatalf("hash leaked: %s", rec.Body)
+	}
+	if raw["hasPassword"] != true || raw["downloads"] != false || raw["expiresAt"] != "2030-01-02T03:04:05Z" || raw["coverPhotoId"] != photoID {
+		t.Fatalf("response = %s", rec.Body)
+	}
+
+	// Only downloads: the rest stays; null clears.
+	rec = e.do(e.owner, "PATCH", path, []byte(`{"downloads":true,"password":null,"expiresAt":null,"coverPhotoId":null}`))
+	e.expect(t, rec, http.StatusOK, "")
+	for _, want := range []string{`"hasPassword":false`, `"downloads":true`, `"expiresAt":null`, `"coverPhotoId":null`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("body %s lacks %s", rec.Body, want)
+		}
+	}
+
+	// The detail response carries the stored settings too.
+	e.expect(t, e.do(e.owner, "PATCH", path, []byte(`{"coverPhotoId":"`+photoID+`"}`)), http.StatusOK, "")
+	rec = e.do(e.owner, "GET", path, nil)
+	e.expect(t, rec, http.StatusOK, "")
+	if !strings.Contains(rec.Body.String(), `"coverPhotoId":"`+photoID+`"`) || !strings.Contains(rec.Body.String(), `"hasPassword":false`) {
+		t.Errorf("detail = %s", rec.Body)
+	}
+
+	for name, body := range map[string]string{
+		"not json":       `{`,
+		"wrong type":     `{"downloads":"yes"}`,
+		"null downloads": `{"downloads":null}`,
+		"bad date":       `{"expiresAt":"tomorrow"}`,
+		"short password": `{"password":"abc"}`,
+		"bad cover":      `{"coverPhotoId":"` + uuid.NewString() + `"}`,
+		"cover not uuid": `{"coverPhotoId":"x"}`,
+		"unknown key":    `{"pasword":"x"}`,
+		"trailing data":  `{"password":"secret1"} x`,
+		"second object":  `{"password":"secret1"}{"downloads":false}`,
+		"null body":      `null`,
+		"array body":     `[]`,
+	} {
+		rec := e.do(e.owner, "PATCH", path, []byte(body))
+		if rec.Code != http.StatusBadRequest || rec.Body.String() != `{"error":"invalid_request"}` {
+			t.Errorf("%s: got %d %s, want 400 invalid_request", name, rec.Code, rec.Body)
+		}
+	}
+	// A refused body changes nothing.
+	rec = e.do(e.owner, "GET", path, nil)
+	e.expect(t, rec, http.StatusOK, "")
+	for _, want := range []string{`"hasPassword":false`, `"downloads":true`, `"coverPhotoId":"` + photoID + `"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("after refused patches, detail %s lacks %s", rec.Body, want)
+		}
+	}
+	e.expect(t, e.do(e.other, "PATCH", path, []byte(`{"downloads":false}`)), http.StatusNotFound, "not_found")
+}
+
+func TestGetGalleryIncludesMissingWithStatus(t *testing.T) {
+	e := newEnv(t)
+	g := e.createGallery(t)
+	ready := e.dbPhoto(t, g.ID, "ready")
+	missing := e.dbPhoto(t, g.ID, "missing")
+	e.dbPhoto(t, g.ID, "uploading")
+
+	rec := e.do(e.owner, "GET", "/api/galleries/"+g.ID, nil)
+	e.expect(t, rec, http.StatusOK, "")
+	var got struct {
+		Gallery gotGallery `json:"gallery"`
+		Photos  []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"photos"`
+	}
+	decode(t, rec, &got)
+	if len(got.Photos) != 2 || got.Gallery.PhotoCount != 1 {
+		t.Fatalf("detail = %s", rec.Body)
+	}
+	status := map[string]string{}
+	for _, p := range got.Photos {
+		status[p.ID] = p.Status
+	}
+	if status[ready] != "ready" || status[missing] != "missing" {
+		t.Errorf("statuses = %v", status)
+	}
 }

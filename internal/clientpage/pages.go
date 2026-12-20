@@ -14,6 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
+	"palla/internal/db"
 	"palla/internal/gallery"
 )
 
@@ -22,7 +25,19 @@ var templateFiles embed.FS
 
 // Galleries is the part of gallery.Service the pages use.
 type Galleries interface {
-	PublicGallery(ctx context.Context, slug string, now time.Time) (gallery.PublicView, error)
+	PublicGallery(ctx context.Context, slug string, now time.Time, gate gallery.Gate) (gallery.PublicView, error)
+	Visitor(ctx context.Context, galleryID, visitorID uuid.UUID) (db.GalleryVisitor, error)
+	VisitorFavorites(ctx context.Context, visitorID uuid.UUID) ([]uuid.UUID, error)
+}
+
+// Viewer is what the caller knows about who is asking. Gate says whether
+// they may enter a password-protected gallery (owner or access cookie).
+// VisitorID names the visitor they joined the gallery as, if any; nil means
+// none. UserID is the signed-in photographer, uuid.Nil when signed out.
+type Viewer struct {
+	Gate      gallery.Gate
+	VisitorID func(galleryID uuid.UUID) (uuid.UUID, bool)
+	UserID    uuid.UUID
 }
 
 // Pages renders the client gallery pages.
@@ -39,7 +54,7 @@ type Pages struct {
 func New(g Galleries, assets Assets, publicURL string, now func() time.Time) (*Pages, error) {
 	p := &Pages{g: g, assets: assets, publicURL: strings.TrimRight(publicURL, "/"), now: now,
 		tmpl: map[string]*template.Template{}}
-	for _, name := range []string{"gallery", "locked", "expired", "notfound"} {
+	for _, name := range []string{"gallery", "locked", "expired", "notfound", "message"} {
 		t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -60,6 +75,15 @@ type page struct {
 	Count  string
 	Tiles  []tile
 	Owner  string
+	Error  string
+	// Downloads offers the original files: the gallery allows downloads, or
+	// the viewer is its owner, who always may.
+	Downloads bool
+
+	// The visitor's picks; empty when no visitor has joined from this browser.
+	VisitorEmail  string
+	Favorites     map[string]bool
+	FavoriteCount int
 }
 
 type preview struct {
@@ -77,26 +101,84 @@ type tile struct {
 	Height   int32
 	Eager    bool
 	Priority bool
+	Number   int // 1-based, for labels
+	Favorite bool
 }
 
 // Gallery serves GET and HEAD /g/:slug.
-func (p *Pages) Gallery(w http.ResponseWriter, r *http.Request, slug string) {
-	view, err := p.g.PublicGallery(r.Context(), slug, p.now())
-	data := page{Assets: p.assets, Title: view.Gallery.Title, Slug: view.Gallery.Slug}
+func (p *Pages) Gallery(w http.ResponseWriter, r *http.Request, slug string, v Viewer) {
+	view, err := p.g.PublicGallery(r.Context(), slug, p.now(), v.Gate)
 	switch {
 	case err == nil:
-		p.open(&data, view)
+		data, err := p.galleryData(r.Context(), view, v)
+		if err != nil {
+			slog.Error("gallery visitor favorites", "gallery", view.Gallery.ID, "err", err)
+			failed(w)
+			return
+		}
 		p.render(w, r, "gallery", http.StatusOK, "private, no-cache", data)
 	case errors.Is(err, gallery.ErrLocked):
-		p.render(w, r, "locked", http.StatusOK, "no-store", data)
+		p.Locked(w, r, view.Gallery.Slug, view.Gallery.Title, http.StatusOK, "")
 	case errors.Is(err, gallery.ErrExpired):
-		p.render(w, r, "expired", http.StatusGone, "no-store", data)
+		p.Expired(w, r, view.Gallery.Title)
 	case errors.Is(err, gallery.ErrNotFound):
-		p.render(w, r, "notfound", http.StatusNotFound, "no-store", page{Assets: p.assets, Title: "Gallery not found"})
+		p.NotFound(w, r)
 	default:
 		slog.Error("public gallery", "slug", slug, "err", err)
 		failed(w)
 	}
+}
+
+// Locked renders the password page. message, when set, says why the last
+// attempt failed.
+func (p *Pages) Locked(w http.ResponseWriter, r *http.Request, slug, title string, status int, message string) {
+	p.render(w, r, "locked", status, "no-store", page{Assets: p.assets, Title: title, Slug: slug, Error: message})
+}
+
+// Expired renders the page for a gallery past its expiry date.
+func (p *Pages) Expired(w http.ResponseWriter, r *http.Request, title string) {
+	p.render(w, r, "expired", http.StatusGone, "no-store", page{Assets: p.assets, Title: title})
+}
+
+// NotFound renders the page for a link that matches no gallery.
+func (p *Pages) NotFound(w http.ResponseWriter, r *http.Request) {
+	p.render(w, r, "notfound", http.StatusNotFound, "no-store", page{Assets: p.assets, Title: "Gallery not found"})
+}
+
+// Message renders a page with a heading and one sentence, for refusals that
+// have no page of their own. slug, when set, names the gallery the refusal
+// belongs to, and the page links back to it.
+func (p *Pages) Message(w http.ResponseWriter, r *http.Request, status int, slug, title, sentence string) {
+	p.render(w, r, "message", status, "no-store", page{Assets: p.assets, Slug: slug, Title: title, Error: sentence})
+}
+
+// galleryData builds the open gallery page, with the favorites of the visitor
+// v names. A visitor whose row is gone counts as none.
+func (p *Pages) galleryData(ctx context.Context, view gallery.PublicView, v Viewer) (page, error) {
+	data := page{Assets: p.assets, Title: view.Gallery.Title, Slug: view.Gallery.Slug,
+		Downloads: view.Gallery.Downloads || (v.UserID != uuid.Nil && v.UserID == view.Gallery.OwnerID)}
+	if v.VisitorID != nil {
+		if id, ok := v.VisitorID(view.Gallery.ID); ok {
+			visitor, err := p.g.Visitor(ctx, view.Gallery.ID, id)
+			switch {
+			case err == nil:
+				ids, err := p.g.VisitorFavorites(ctx, visitor.ID)
+				if err != nil {
+					return page{}, err
+				}
+				data.VisitorEmail = visitor.Email
+				data.Favorites = make(map[string]bool, len(ids))
+				for _, id := range ids {
+					data.Favorites[id.String()] = true
+				}
+				data.FavoriteCount = len(ids)
+			case !errors.Is(err, gallery.ErrNotFound):
+				return page{}, err
+			}
+		}
+	}
+	p.open(&data, view)
+	return data, nil
 }
 
 func (p *Pages) open(data *page, view gallery.PublicView) {
@@ -126,6 +208,8 @@ func (p *Pages) open(data *page, view gallery.PublicView) {
 			Height:   ph.Height,
 			Eager:    i < 8,
 			Priority: i < 2,
+			Number:   i + 1,
+			Favorite: data.Favorites[ph.ID.String()],
 		}
 	}
 }
@@ -157,6 +241,9 @@ func (p *Pages) render(w http.ResponseWriter, r *http.Request, name string, stat
 		w.Write(buf.Bytes())
 	}
 }
+
+// Failed answers a request the server couldn't handle.
+func (p *Pages) Failed(w http.ResponseWriter) { failed(w) }
 
 func failed(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
