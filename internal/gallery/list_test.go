@@ -1,6 +1,7 @@
 package gallery_test
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -59,5 +60,35 @@ func TestListCover(t *testing.T) {
 	setCover(up)
 	if c := cover(); c == nil || *c != p1 {
 		t.Fatalf("cover = %v, want fallback %v", c, p1)
+	}
+}
+
+// Two photos can share a position (uploads registering at the same moment)
+// and, inside one transaction, a created_at. The lower id then comes first,
+// so the dashboard cover is the client gallery's first photo.
+func TestListCoverTieBreaksOnID(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	ctx := context.Background()
+	g := newGallery(t, f)
+	a := insertPhoto(t, f, g.ID, 1, "ready")
+	b := insertPhoto(t, f, g.ID, 1, "ready")
+	first := a
+	if bytes.Compare(b[:], a[:]) < 0 {
+		first = b
+	}
+
+	rows, err := f.svc.List(ctx, f.owner.ID)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows = %v, %v", rows, err)
+	}
+	if c := rows[0].CoverID; c == nil || *c != first {
+		t.Errorf("cover = %v, want lower id %v", c, first)
+	}
+	v, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, nil)
+	if err != nil || len(v.Photos) != 2 {
+		t.Fatalf("public = %+v, %v", v, err)
+	}
+	if v.Photos[0].ID != first {
+		t.Errorf("first photo = %v, want lower id %v", v.Photos[0].ID, first)
 	}
 }

@@ -102,3 +102,27 @@ func TestLoadAssetsMissingImportedChunk(t *testing.T) {
 		t.Error("LoadAssets with a dangling import: err = nil")
 	}
 }
+
+// Chunks that import each other, or the entry, are each listed once and the
+// walk ends.
+func TestLoadAssetsImportCycle(t *testing.T) {
+	const manifest = `{
+  "src/client/main.ts": {"file": "assets/gallery-2.js", "isEntry": true, "imports": ["_a.js"]},
+  "_a.js": {"file": "assets/a-3.js", "imports": ["_b.js", "src/client/main.ts"]},
+  "_b.js": {"file": "assets/b-4.js", "css": ["assets/b-4.css"], "imports": ["_a.js"]}
+}`
+	web := fstest.MapFS{
+		"index.html":          {Data: []byte("<title>Palla</title>")},
+		".vite/manifest.json": {Data: []byte(manifest)},
+	}
+	got, err := LoadAssets(web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/assets/a-3.js", "/assets/b-4.js"}; !reflect.DeepEqual(got.Modules, want) {
+		t.Errorf("Modules = %v, want %v", got.Modules, want)
+	}
+	if want := []string{"/assets/b-4.css"}; !reflect.DeepEqual(got.Styles, want) {
+		t.Errorf("Styles = %v, want %v", got.Styles, want)
+	}
+}

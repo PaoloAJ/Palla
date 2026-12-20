@@ -20,7 +20,7 @@ SELECT f.photo_id
 FROM favorites f
 JOIN photos p ON p.id = f.photo_id
 WHERE f.visitor_id = $1 AND p.status = 'ready'
-ORDER BY p.position, p.created_at;
+ORDER BY p.position, p.created_at, p.id;
 
 -- name: ListGalleryFavorites :many
 SELECT v.id AS visitor_id, v.email, v.created_at AS visitor_created_at,
@@ -29,4 +29,4 @@ FROM favorites f
 JOIN gallery_visitors v ON v.id = f.visitor_id
 JOIN photos p ON p.id = f.photo_id
 WHERE v.gallery_id = $1 AND p.status = 'ready'
-ORDER BY v.created_at, v.id, p.position, p.created_at;
+ORDER BY v.created_at, v.id, p.position, p.created_at, p.id;

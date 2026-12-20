@@ -4,6 +4,7 @@ import { api, errorCode } from '../api/client'
 import type { VisitorPicks } from '../api/types'
 import ErrorMessage from '../components/ErrorMessage'
 import PageHeader from '../components/PageHeader'
+import { copyText } from '../lib/clipboard'
 import { copyNames } from '../lib/filenames'
 
 export default function FavoritesPage() {
@@ -25,7 +26,7 @@ export default function FavoritesPage() {
       clearTimeout(timer.current)
       timer.current = setTimeout(() => setCopied(null), ok ? 2000 : 6000)
     }
-    navigator.clipboard.writeText(copyNames(v.photos.map((p) => p.filename))).then(
+    copyText(copyNames(v.photos.map((p) => p.filename))).then(
       () => show(true),
       () => show(false),
     )

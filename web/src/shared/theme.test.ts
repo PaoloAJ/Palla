@@ -11,6 +11,12 @@ test('survives throwing storage', () => {
   expect(root.dataset.theme).toBe('dark')
 })
 test('ignores prefers-color-scheme', () => {
-  window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as never
-  expect(storedTheme({ getItem: () => null })).toBe('light')
+  const matchMedia = vi.fn().mockReturnValue({ matches: true })
+  vi.stubGlobal('matchMedia', matchMedia)
+  try {
+    expect(storedTheme({ getItem: () => null })).toBe('light')
+    expect(matchMedia).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

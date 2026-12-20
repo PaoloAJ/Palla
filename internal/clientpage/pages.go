@@ -52,6 +52,9 @@ type Pages struct {
 // New parses the embedded templates. publicURL is the site's base URL, used
 // for absolute link-preview image URLs.
 func New(g Galleries, assets Assets, publicURL string, now func() time.Time) (*Pages, error) {
+	if !assets.Dev && assets.Script == "" {
+		return nil, errors.New("clientpage: no client script to serve; run cd web && npm run build")
+	}
 	p := &Pages{g: g, assets: assets, publicURL: strings.TrimRight(publicURL, "/"), now: now,
 		tmpl: map[string]*template.Template{}}
 	for _, name := range []string{"gallery", "locked", "expired", "notfound", "message"} {
@@ -96,7 +99,8 @@ type tile struct {
 	Index    int
 	Alt      string
 	Style    template.CSS // "--r:<ratio>", formatted here from two integers
-	Sizes    string
+	Sizes    string       // the img's sizes as served
+	Grid     string       // data-sizes: the grid's sizes, which the script swaps back in
 	Width    int32
 	Height   int32
 	Eager    bool
@@ -203,10 +207,11 @@ func (p *Pages) open(data *page, view gallery.PublicView) {
 			Index:    i,
 			Alt:      "Photo " + strconv.Itoa(i+1) + " of " + strconv.Itoa(n),
 			Style:    template.CSS("--r:" + strconv.FormatFloat(ratio, 'f', 4, 64)),
-			Sizes:    gridSizes(ratio),
+			Sizes:    servedSizes(ratio, i < eagerTiles),
+			Grid:     gridSizes(ratio),
 			Width:    ph.Width,
 			Height:   ph.Height,
-			Eager:    i < 8,
+			Eager:    i < eagerTiles,
 			Priority: i < 2,
 			Number:   i + 1,
 			Favorite: data.Favorites[ph.ID.String()],
@@ -214,13 +219,29 @@ func (p *Pages) open(data *page, view gallery.PublicView) {
 	}
 }
 
+// eagerTiles is how many tiles load without waiting to scroll into view.
+const eagerTiles = 8
+
 // gridSizes is the image width a grid tile shows at: rows are 200px tall from
 // 640px up and 120px below. The reel swaps in 100vw from script and restores
 // this from data-sizes.
 func gridSizes(ratio float64) string {
-	px := func(row float64) string { return strconv.Itoa(int(math.Round(ratio*row))) + "px" }
-	return "(min-width: 640px) " + px(200) + ", " + px(120)
+	return "(min-width: 640px) " + rowPx(ratio, 200) + ", " + rowPx(ratio, 120)
 }
+
+// servedSizes is what the img starts with. Eager tiles are fetched before the
+// script runs, and below 640px the page opens as a reel unless the visitor
+// chose the grid, so they ask for the reel's full width there. Otherwise a
+// phone would fetch each one at grid size and again at full width. Lazy tiles
+// sit further down, so the script has set their sizes before they load.
+func servedSizes(ratio float64, eager bool) string {
+	if !eager {
+		return gridSizes(ratio)
+	}
+	return "(min-width: 640px) " + rowPx(ratio, 200) + ", 100vw"
+}
+
+func rowPx(ratio, row float64) string { return strconv.Itoa(int(math.Round(ratio*row))) + "px" }
 
 // render executes the page into a buffer first so a template error becomes a
 // clean 500 instead of a half-written page.

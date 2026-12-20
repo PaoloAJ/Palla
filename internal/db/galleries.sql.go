@@ -132,7 +132,7 @@ FROM galleries g
 LEFT JOIN photos cv ON cv.id = (
     SELECT p.id FROM photos p
     WHERE p.gallery_id = g.id AND p.status = 'ready'
-    ORDER BY COALESCE(p.id = g.cover_photo_id, false) DESC, p.position, p.created_at
+    ORDER BY COALESCE(p.id = g.cover_photo_id, false) DESC, p.position, p.created_at, p.id
     LIMIT 1
 )
 WHERE g.owner_id = $1
@@ -154,6 +154,9 @@ type ListGalleriesRow struct {
 	CoverID       *uuid.UUID
 }
 
+// The cover is the chosen photo while it's ready, else the first ready photo
+// in gallery order (the same rule as PublicGallery in internal/gallery). A
+// LEFT JOIN keeps galleries with no ready photo, whose cover_id is NULL.
 func (q *Queries) ListGalleries(ctx context.Context, ownerID uuid.UUID) ([]ListGalleriesRow, error) {
 	rows, err := q.db.Query(ctx, listGalleries, ownerID)
 	if err != nil {

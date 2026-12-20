@@ -3,6 +3,7 @@ package gallery_test
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -181,8 +182,13 @@ func TestOpenVisitorCopy(t *testing.T) {
 	ready := addPhoto(t, f, g, "ready", true)
 	pending := addPhoto(t, f, g, "pending", false)
 	gone := addPhoto(t, f, g, "gone", true)
-	for _, p := range []db.Photo{ready, pending} {
+	never := addPhoto(t, f, g, "never", true)
+	for _, p := range []db.Photo{ready, pending, gone} {
 		writeAll(t, f, f.owner.ID, p.ID)
+	}
+	// A copy that existed and was removed from disk since.
+	if err := os.Remove(f.svc.Media.Path(g.ID, gone.ID, media.Small)); err != nil {
+		t.Fatal(err)
 	}
 
 	file, err := f.svc.OpenVisitorCopy(ctx, ready.ID, media.Small, pubNow, nil)
@@ -191,7 +197,7 @@ func TestOpenVisitorCopy(t *testing.T) {
 	}
 	file.Close()
 
-	for name, id := range map[string]uuid.UUID{"uploading": pending.ID, "unknown": uuid.New(), "file deleted": gone.ID} {
+	for name, id := range map[string]uuid.UUID{"uploading": pending.ID, "unknown": uuid.New(), "file deleted": gone.ID, "never written": never.ID} {
 		if _, err := f.svc.OpenVisitorCopy(ctx, id, media.Small, pubNow, nil); !errors.Is(err, gallery.ErrNotFound) {
 			t.Errorf("%s: err = %v, want ErrNotFound", name, err)
 		}

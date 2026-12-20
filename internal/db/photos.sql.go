@@ -234,7 +234,7 @@ func (q *Queries) GetVisitorPhoto(ctx context.Context, id uuid.UUID) (GetVisitor
 const listOwnerPhotos = `-- name: ListOwnerPhotos :many
 SELECT id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at FROM photos
 WHERE gallery_id = $1 AND status IN ('ready', 'missing')
-ORDER BY position, created_at
+ORDER BY position, created_at, id
 `
 
 func (q *Queries) ListOwnerPhotos(ctx context.Context, galleryID uuid.UUID) ([]Photo, error) {
@@ -273,7 +273,7 @@ func (q *Queries) ListOwnerPhotos(ctx context.Context, galleryID uuid.UUID) ([]P
 const listReadyPhotos = `-- name: ListReadyPhotos :many
 SELECT id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at FROM photos
 WHERE gallery_id = $1 AND status = 'ready'
-ORDER BY position, created_at
+ORDER BY position, created_at, id
 `
 
 func (q *Queries) ListReadyPhotos(ctx context.Context, galleryID uuid.UUID) ([]Photo, error) {
