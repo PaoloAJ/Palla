@@ -227,13 +227,24 @@ func TestMapStatusNotFound(t *testing.T) {
 }
 
 func TestDownloadStreamsBody(t *testing.T) {
+	var metaCalls, mediaCalls int
 	d := fakeDrive(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/drive/v3/files/f1" || r.URL.Query().Get("alt") != "media" {
+		if r.Method != "GET" || r.URL.Path != "/drive/v3/files/f1" {
 			t.Errorf("request = %s %s", r.Method, r.URL.String())
 		}
 		if got := r.Header.Get("Authorization"); got != "Bearer tok" {
 			t.Errorf("Authorization = %q", got)
 		}
+		if r.URL.Query().Get("alt") != "media" {
+			metaCalls++
+			if got := r.URL.Query().Get("fields"); got != "trashed" {
+				t.Errorf("metadata fields = %q, want trashed", got)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"trashed":false}`))
+			return
+		}
+		mediaCalls++
 		_, _ = w.Write([]byte("photo-bytes"))
 	})
 	body, size, err := d.Download(context.Background(), "tok", "f1")
@@ -244,6 +255,29 @@ func TestDownloadStreamsBody(t *testing.T) {
 	got, _ := io.ReadAll(body)
 	if string(got) != "photo-bytes" || size != int64(len("photo-bytes")) {
 		t.Fatalf("body = %q, size = %d", got, size)
+	}
+	if metaCalls != 1 || mediaCalls != 1 {
+		t.Fatalf("metadata calls = %d, media calls = %d, want 1 and 1", metaCalls, mediaCalls)
+	}
+}
+
+func TestDownloadTrashedIsNotFound(t *testing.T) {
+	var mediaCalls int
+	d := fakeDrive(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("alt") == "media" {
+			mediaCalls++
+			_, _ = w.Write([]byte("photo-bytes"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"trashed":true}`))
+	})
+	_, _, err := d.Download(context.Background(), "tok", "f1")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+	if mediaCalls != 0 {
+		t.Fatalf("media calls = %d, want 0", mediaCalls)
 	}
 }
 

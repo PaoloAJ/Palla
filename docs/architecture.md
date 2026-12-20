@@ -245,7 +245,7 @@ Client enters an email once per gallery (trimmed, lowercased, not verified in v1
 - **Single photo:** `GET /dl/photo/:photoId` → access + `downloads` check → server calls Drive `files.get?alt=media` with the owner's token and pipes the stream to the client with `Content-Disposition: attachment` (UTF-8 filename via `mime.FormatMediaType`, the original filename kept). Nothing is written to disk.
 - **Whole gallery:** `GET /dl/gallery/:slug.zip` (Gin's param is `:file`, which must end in `.zip`) → server fetches originals one at a time and streams them into a zip (`archive/zip`, `Store` method, since JPEGs don't compress). Nothing is written to disk.
 - These are pages a browser navigates to, so refusals are HTML pages from `internal/clientpage`, never JSON. The owner can always download their own galleries, even with downloads off or the gallery expired. If Google access is revoked, downloads pause with a page saying so.
-- If Drive answers 404 for an original (the photographer deleted it in Drive), the photo becomes `missing`: it leaves the client grid, is skipped in zips, and the photographer's gallery page flags it "Missing from Drive" (its Delete still works).
+- An original that is trashed or gone in Drive (the photographer deleted it there) makes the photo `missing`. Drive still serves a trashed file by ID, so each download first reads the file's `trashed` flag and treats a trashed file like a 404. A missing photo leaves the client grid, is skipped in zips, and the photographer's gallery page flags it "Missing from Drive" (its Delete still works).
 
 ### 8.7 Deleting
 - Photo deleted on the site → move the Drive file to trash (recoverable), delete the row, remove `{MEDIA_DIR}/{galleryId}/{photoId}`.

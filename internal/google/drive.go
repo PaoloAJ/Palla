@@ -106,11 +106,20 @@ func (d *Drive) GetFile(ctx context.Context, accessToken, id string) (FileInfo, 
 }
 
 // Download opens a file's content. The caller closes the returned body. The size
-// is the response's Content-Length, or -1 when Drive didn't send one.
+// is the response's Content-Length, or -1 when Drive didn't send one. A trashed
+// file is ErrNotFound: Drive still serves its bytes by ID, but the photographer
+// deleted it.
 func (d *Drive) Download(ctx context.Context, accessToken, id string) (io.ReadCloser, int64, error) {
 	svc, err := d.service(ctx, accessToken)
 	if err != nil {
 		return nil, 0, err
+	}
+	meta, err := svc.Files.Get(id).Fields("trashed").Context(ctx).Do()
+	if err != nil {
+		return nil, 0, mapAPIError(err)
+	}
+	if meta.Trashed {
+		return nil, 0, fmt.Errorf("%w: file %s is in the trash", ErrNotFound, id)
 	}
 	resp, err := svc.Files.Get(id).Context(ctx).Download()
 	if err != nil {
