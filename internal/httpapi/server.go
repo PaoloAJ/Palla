@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -28,6 +29,8 @@ type Deps struct {
 	Client    *clientpage.Pages
 	// GalleryCookies is required whenever Client is set.
 	GalleryCookies *auth.GalleryCookies
+	// PublicURL is the site's address; writes must come from its origin.
+	PublicURL *url.URL
 }
 
 // New returns the root handler.
@@ -35,6 +38,8 @@ func New(d Deps) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
 	engine.Use(recoverJSON())
+	engine.Use(securityHeaders())
+	engine.Use(originCheck(d.PublicURL, isUnlock, d.refuseOrigin))
 	engine.HandleMethodNotAllowed = true
 
 	healthz := func(c *gin.Context) {
@@ -128,4 +133,15 @@ func (d Deps) logout(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+func isUnlock(c *gin.Context) bool { return c.FullPath() == "/g/:slug/unlock" }
+
+// refuseOrigin answers a cross-site unlock POST with a page.
+func (d Deps) refuseOrigin(c *gin.Context) {
+	if d.Client == nil {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "bad_origin"})
+		return
+	}
+	d.Client.Message(c.Writer, c.Request, http.StatusForbidden, c.Param("slug"), "Request refused", "This request came from another site.")
 }

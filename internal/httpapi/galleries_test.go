@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,9 @@ import (
 	"palla/internal/google"
 	"palla/internal/media"
 )
+
+// testPublicURL is the PUBLIC_URL the test server runs with.
+var testPublicURL = &url.URL{Scheme: "http", Host: "localhost:5173"}
 
 var jpegBody = []byte{0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3}
 
@@ -86,7 +90,7 @@ func newEnv(t *testing.T) *env {
 	}
 	cookies := &auth.GalleryCookies{Key: []byte("0123456789abcdef0123456789abcdef")}
 	accounts := &account.Service{Q: q, Revoker: e.revoker, Media: store}
-	e.h = New(Deps{Q: q, Sessions: s, Galleries: svc, Client: pages, GalleryCookies: cookies, Accounts: accounts})
+	e.h = New(Deps{Q: q, Sessions: s, Galleries: svc, Client: pages, GalleryCookies: cookies, Accounts: accounts, PublicURL: testPublicURL})
 	return e
 }
 
@@ -98,11 +102,17 @@ func (e *env) do(c *http.Cookie, method, path string, body []byte, hdr ...string
 	return e.doRaw(c, method, path, body, hdr...)
 }
 
-// doRaw sends a request with exactly the headers given.
+// doRaw sends a request with the headers given, plus the site's Origin on
+// writes unless hdr sets its own.
 func (e *env) doRaw(c *http.Cookie, method, path string, body []byte, hdr ...string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	if c != nil {
 		req.AddCookie(c)
+	}
+	switch method {
+	case "POST", "PUT", "PATCH", "DELETE":
+		// A browser sends its own origin; hdr can replace or blank it.
+		req.Header.Set("Origin", testPublicURL.String())
 	}
 	for i := 0; i+1 < len(hdr); i += 2 {
 		req.Header.Set(hdr[i], hdr[i+1])
@@ -200,8 +210,7 @@ func TestGalleryFlowOverHTTP(t *testing.T) {
 	}
 
 	rec = e.do(e.owner, "POST", "/api/galleries/"+g.ID+"/photos",
-		[]byte(`{"filename":"a.jpg","mime":"image/jpeg","bytes":1000,"width":400,"height":300,"takenAt":"2024-05-01T10:00:00Z"}`),
-		"Origin", "https://palla.example")
+		[]byte(`{"filename":"a.jpg","mime":"image/jpeg","bytes":1000,"width":400,"height":300,"takenAt":"2024-05-01T10:00:00Z"}`))
 	e.expect(t, rec, http.StatusCreated, "")
 	var reg struct {
 		PhotoID   string `json:"photoId"`
@@ -217,7 +226,7 @@ func TestGalleryFlowOverHTTP(t *testing.T) {
 		t.Fatalf("register keys = %s", rec.Body)
 	}
 	e.drive.Mu.Lock()
-	if len(e.drive.Sessions) != 1 || e.drive.Sessions[0].Origin != "https://palla.example" {
+	if len(e.drive.Sessions) != 1 || e.drive.Sessions[0].Origin != testPublicURL.String() {
 		t.Errorf("sessions = %+v", e.drive.Sessions)
 	}
 	e.drive.Files = map[string]google.FileInfo{"file-1": {ID: "file-1", Size: 1000, Parents: []string{e.drive.Sessions[0].ParentID}}}

@@ -118,7 +118,7 @@ func serve() error {
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
 		Handler: httpapi.New(httpapi.Deps{Q: q, Sessions: sessions, SignIn: signIn, Web: webFS,
-			Galleries: galleries, Accounts: &account.Service{Q: q, Revoker: tokens, Media: store}, Client: pages,
+			Galleries: galleries, Accounts: &account.Service{Q: q, Revoker: tokens, Media: store}, Client: pages, PublicURL: cfg.PublicURL,
 			GalleryCookies: &auth.GalleryCookies{Key: cfg.CookieKey, Secure: cfg.SecureCookies()},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
