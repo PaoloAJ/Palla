@@ -150,8 +150,8 @@ func removeDir(dir string) error {
 // row is visible is left alone. Files, symlinks and names that are not UUIDs
 // are never touched, and nothing is followed through a symlink. exists is
 // called with kind "gallery" or "photo". A directory that can't be read or
-// removed is logged by the caller through the returned error after the walk;
-// the sweep still covers the rest.
+// removed is reported in the returned error after the walk; the sweep still
+// covers the rest. An error from exists stops the sweep at once.
 func (s *Store) SweepOrphans(ctx context.Context, olderThan time.Time, exists func(kind string, id uuid.UUID) (bool, error)) (removed int, err error) {
 	var errs []error
 	galleries, err := os.ReadDir(s.Dir)
@@ -169,8 +169,7 @@ func (s *Store) SweepOrphans(ctx context.Context, olderThan time.Time, exists fu
 		gdir := filepath.Join(s.Dir, ge.Name())
 		live, err := exists("gallery", gid)
 		if err != nil {
-			errs = append(errs, err)
-			continue
+			return removed, errors.Join(append(errs, err)...)
 		}
 		if !live {
 			if old, err := dirOlderThan(gdir, olderThan); err != nil {
@@ -196,8 +195,7 @@ func (s *Store) SweepOrphans(ctx context.Context, olderThan time.Time, exists fu
 			}
 			live, err := exists("photo", pid)
 			if err != nil {
-				errs = append(errs, err)
-				continue
+				return removed, errors.Join(append(errs, err)...)
 			}
 			if live {
 				continue

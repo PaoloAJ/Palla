@@ -174,3 +174,34 @@ func TestRecheckPhoto(t *testing.T) {
 		t.Errorf("revoked err = %v", err)
 	}
 }
+
+func TestRecheckMissingRevokedOwnersDoNotStarveOthers(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	ctx := context.Background()
+	g := newGallery(t, f)
+	other := otherUser(t, f)
+	if err := f.q.UpsertCredential(ctx, db.UpsertCredentialParams{UserID: other.ID, RefreshToken: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.tx.Exec(ctx, "UPDATE google_credentials SET status = 'revoked' WHERE user_id = $1", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	og, err := f.q.CreateGallery(ctx, db.CreateGalleryParams{OwnerID: other.ID, Slug: "yyyyyyyyyyyy", Title: "O", DriveFolderID: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.drive.Files = map[string]google.FileInfo{"mine": {ID: "mine"}}
+	f.svc.Tokens = perOwnerTokens{bad: other.ID}
+	// More revoked photos than the limit, created first so they sort first.
+	for _, n := range []string{"r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "r16", "r17", "r18", "r19", "r20"} {
+		missingPhoto(t, f, og, n)
+	}
+	mine := missingPhoto(t, f, g, "mine")
+	restored, err := f.svc.RecheckMissing(ctx, 2)
+	if err != nil || restored != 1 {
+		t.Fatalf("restored = %d, err = %v", restored, err)
+	}
+	if s := state(t, f, mine.ID); s.Status != "ready" {
+		t.Errorf("active owner's photo = %+v", s)
+	}
+}

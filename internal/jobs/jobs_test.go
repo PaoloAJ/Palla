@@ -41,6 +41,9 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := q.UpsertCredential(ctx, db.UpsertCredentialParams{UserID: owner.ID, RefreshToken: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
 	g, err := q.CreateGallery(ctx, db.CreateGalleryParams{OwnerID: owner.ID, Slug: "abcdefghijkl", Title: "G", DriveFolderID: "folder"})
 	if err != nil {
 		t.Fatal(err)
@@ -165,6 +168,12 @@ func TestSweepOrphans(t *testing.T) {
 	if err := os.WriteFile(victim, []byte("x"), 0o640); err != nil {
 		t.Fatal(err)
 	}
+	// The target and its UUID-named subdirectories are old and look like
+	// orphans, so only not following the link keeps them.
+	outsideSub := filepath.Join(outside, uuid.NewString(), uuid.NewString())
+	if err := os.MkdirAll(outsideSub, 0o750); err != nil {
+		t.Fatal(err)
+	}
 	linkName := filepath.Join(f.store.Dir, uuid.NewString())
 	if err := os.Symlink(outside, linkName); err != nil {
 		t.Fatal(err)
@@ -177,6 +186,12 @@ func TestSweepOrphans(t *testing.T) {
 		filepath.Dir(nonUUID)} {
 		age(p, old)
 	}
+	// Live directories are old too: only the row check protects them.
+	age(filepath.Join(f.store.Dir, f.g.ID.String()), old)
+	age(filepath.Dir(f.store.Path(f.g.ID, live.ID, media.Small)), old)
+	age(outsideSub, old)
+	age(filepath.Dir(outsideSub), old)
+	age(outside, old)
 	age(recentOrphan, f.now.Add(-10*time.Minute))
 
 	rep := f.r.RunOnce(context.Background())
@@ -188,7 +203,7 @@ func TestSweepOrphans(t *testing.T) {
 			t.Errorf("%s survived", p)
 		}
 	}
-	for _, p := range []string{recentOrphan, nonUUID, nonUUIDInLive, rootFile, linkName, linkInLive, victim,
+	for _, p := range []string{recentOrphan, nonUUID, outsideSub, nonUUIDInLive, rootFile, linkName, linkInLive, victim,
 		f.store.Path(f.g.ID, live.ID, media.Small)} {
 		if !exists(t, p) {
 			t.Errorf("%s was removed", p)
@@ -231,5 +246,34 @@ func TestRunStopsWithContext(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run did not stop")
+	}
+}
+
+func TestRunnerSurvivesQueryFailure(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	old := f.photo(t, "uploading", 25*time.Hour)
+	// A closed pool makes every query fail; the sweep and rechecks then
+	// error, and the run still completes and reports.
+	pool, err := db.Open(ctx, testdb.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Close()
+	f.r.Q = db.New(pool)
+	f.r.Galleries = &gallery.Service{Q: f.r.Q, Tokens: &gallerytest.FakeTokens{Token: "tok"}, Drive: f.drive, Media: f.store}
+	rep := f.r.RunOnce(ctx)
+	if rep != (jobs.Report{}) {
+		t.Errorf("report = %+v", rep)
+	}
+	if !f.photoRow(t, old.ID) {
+		t.Error("photo removed despite failed query")
+	}
+	// The filesystem still works: with a healthy query handle the same run
+	// does its work.
+	f.r.Q = f.q
+	f.r.Galleries.Q = f.q
+	if rep := f.r.RunOnce(ctx); rep.Abandoned != 1 {
+		t.Errorf("recovered report = %+v", rep)
 	}
 }

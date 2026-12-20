@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"palla/internal/db"
 	"palla/internal/google"
@@ -114,9 +113,6 @@ func (s *Service) RecheckPhoto(ctx context.Context, ownerID, photoID uuid.UUID) 
 		return db.Photo{}, fmt.Errorf("mark photo checked: %w", err)
 	}
 	row, err = s.ownedPhoto(ctx, ownerID, photoID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return db.Photo{}, ErrNotFound
-	}
 	if err != nil {
 		return db.Photo{}, err
 	}

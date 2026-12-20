@@ -285,6 +285,7 @@ const listMissingToCheck = `-- name: ListMissingToCheck :many
 SELECT p.id, p.gallery_id, g.owner_id, p.drive_file_id
 FROM photos p
 JOIN galleries g ON g.id = p.gallery_id
+JOIN google_credentials c ON c.user_id = g.owner_id AND c.status = 'active'
 WHERE p.status = 'missing' AND p.drive_file_id IS NOT NULL
   AND (p.missing_checked_at IS NULL OR p.missing_checked_at < $1::timestamptz)
 ORDER BY p.missing_checked_at NULLS FIRST, p.id

@@ -70,6 +70,9 @@ func (r *Runner) Run(ctx context.Context) {
 			return
 		case <-timer.C:
 		}
+		if ctx.Err() != nil {
+			return
+		}
 		r.RunOnce(ctx)
 		timer.Reset(interval)
 	}
