@@ -423,6 +423,47 @@ func TestFavoritesBehindOneNAT(t *testing.T) {
 	expectLimitedJSON(t, e, toggle(0, 61))
 }
 
+// Minting visitors doesn't get around the favorites limit: the IP has a
+// ceiling of its own.
+func TestFavoritesIPCeiling(t *testing.T) {
+	e := newEnv(t)
+	gid, slug, photos := e.openGallery(t)
+	toggle := func(c *http.Cookie, n int, hdr ...string) *httptest.ResponseRecorder {
+		method := "PUT"
+		if n%2 == 1 {
+			method = "DELETE"
+		}
+		return e.do(c, method, "/g/"+slug+"/favorites/"+photos[0], nil, hdr...)
+	}
+	// 20 fresh visitors, 30 toggles each: 600 in all, within every
+	// visitor's own bucket.
+	total := 0
+	for v := 0; v < 20; v++ {
+		c := e.joined(t, slug, gid, "guest"+strconv.Itoa(v)+"@example.com")
+		for n := 0; n < 30; n++ {
+			if rec := toggle(c, n); rec.Code != http.StatusNoContent {
+				t.Fatalf("toggle %d: %d %s", total+1, rec.Code, rec.Body)
+			}
+			total++
+		}
+	}
+	fresh := e.joined(t, slug, gid, "fresh@example.com")
+	expectLimitedJSON(t, e, toggle(fresh, 0))
+
+	// Another IP has its own ceiling.
+	const away = "198.51.100.7:4000"
+	rec := e.do(nil, "POST", "/g/"+slug+"/visitor", []byte(`{"email":"away@example.com"}`), "RemoteAddr", away)
+	e.expect(t, rec, http.StatusOK, "")
+	e.expect(t, toggle(visitorCookie(t, rec, gid), 0, "RemoteAddr", away), http.StatusNoContent, "")
+
+	// The ceiling refills at ten a second.
+	e.clock.advance(time.Second)
+	for n := 0; n < 10; n++ {
+		e.expect(t, toggle(fresh, n), http.StatusNoContent, "")
+	}
+	expectLimitedJSON(t, e, toggle(fresh, 10))
+}
+
 // gatedDrive holds each download until the test lets it go: true makes it a
 // body that fails partway, as when Drive drops the connection.
 type gatedDrive struct {
@@ -432,7 +473,11 @@ type gatedDrive struct {
 }
 
 func (g gatedDrive) Download(ctx context.Context, accessToken, id string) (io.ReadCloser, int64, error) {
-	g.started <- struct{}{}
+	select {
+	case g.started <- struct{}{}:
+	case <-ctx.Done():
+		return nil, 0, ctx.Err()
+	}
 	select {
 	case broken := <-g.proceed:
 		if broken {
@@ -460,7 +505,18 @@ func TestZipGateReleases(t *testing.T) {
 
 	srv := httptest.NewServer(e.h)
 	defer srv.Close()
+	// Cancelled before Close (defers run last first): a failed assertion
+	// ends the zips still parked in Drive instead of leaving Close waiting.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	url := srv.URL + "/dl/gallery/" + g.Gallery.Slug + ".zip"
+	get := func(ctx context.Context) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+		if err != nil {
+			return nil, err
+		}
+		return srv.Client().Do(req)
+	}
 	type result struct {
 		status int
 		err    error // reading the body
@@ -470,7 +526,7 @@ func TestZipGateReleases(t *testing.T) {
 		t.Helper()
 		done := make(chan result, 1)
 		go func() {
-			resp, err := srv.Client().Get(url)
+			resp, err := get(ctx)
 			if err != nil {
 				done <- result{err: err}
 				return
@@ -488,11 +544,15 @@ func TestZipGateReleases(t *testing.T) {
 		}
 		return done
 	}
+	// third asks for one more zip; one wrongly admitted would park in
+	// Drive, so it gives up after a few seconds.
 	third := func() *http.Response {
 		t.Helper()
-		resp, err := srv.Client().Get(url)
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		resp, err := get(ctx)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("third zip: %v", err)
 		}
 		resp.Body.Close()
 		return resp

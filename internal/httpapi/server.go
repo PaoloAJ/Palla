@@ -104,12 +104,15 @@ func New(d Deps) http.Handler {
 		client.GET("/unlock", viewer, d.unlockGet)
 		client.HEAD("/unlock", viewer, d.unlockGet)
 		// JSON endpoints for the gallery page's script. Joins are keyed by
-		// IP; favorites by visitor, so guests sharing a venue's IP don't
-		// share a bucket.
+		// IP. Favorites are keyed by visitor, so guests sharing a venue's IP
+		// don't share a bucket, and then capped per IP, so minting visitors
+		// doesn't multiply the limit. The visitor check runs first: a toggle
+		// it refuses costs the IP nothing.
 		client.POST("/visitor", rateLimit(limit(joinEvery, joinBurst), refuseJSON), viewer, d.joinGallery)
-		favorites := rateLimitBy(limit(favoriteEvery, favoriteBurst), d.visitorKey, refuseJSON)
-		client.PUT("/favorites/:photoId", favorites, viewer, d.setFavorite(true))
-		client.DELETE("/favorites/:photoId", favorites, viewer, d.setFavorite(false))
+		perVisitor := rateLimitBy(limit(favoriteEvery, favoriteBurst), d.visitorKey, refuseJSON)
+		perIP := rateLimit(limit(favoriteIPEvery, favoriteIPBurst), refuseJSON)
+		client.PUT("/favorites/:photoId", perVisitor, perIP, viewer, d.setFavorite(true))
+		client.DELETE("/favorites/:photoId", perVisitor, perIP, viewer, d.setFavorite(false))
 	}
 
 	// Original files. Pages a browser navigates to, so refusals are HTML.

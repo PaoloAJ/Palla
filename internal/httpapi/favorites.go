@@ -51,7 +51,7 @@ func (d Deps) visitorKey(c *gin.Context) string {
 			}
 		}
 	}
-	return ipKey(clientIP(r))
+	return clientKey(r)
 }
 
 // clientError answers a client JSON endpoint for a gallery the visitor can't

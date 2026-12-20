@@ -127,6 +127,9 @@ func ipKey(ip string) string {
 	return netip.PrefixFrom(addr, 64).Masked().String()
 }
 
+// clientKey is the rate-limit key for the request's client IP.
+func clientKey(r *http.Request) string { return ipKey(clientIP(r)) }
+
 // Route limits: a burst, then one request every so often, per key.
 const (
 	limitIdle = 10 * time.Minute
@@ -142,6 +145,10 @@ const (
 	joinEvery     = time.Second
 	favoriteBurst = 60
 	favoriteEvery = time.Second
+	// The per-IP ceiling on favorites, so minting visitors doesn't multiply
+	// the per-visitor limit.
+	favoriteIPBurst = 600
+	favoriteIPEvery = 100 * time.Millisecond
 
 	// zipBusyRetry is the Retry-After for a zip refused because two are
 	// already streaming; there is no better guess at when one ends.
@@ -217,7 +224,7 @@ func (l *keyedLimiter) size() int {
 
 // rateLimit refuses requests over l's limit for the client's IP key.
 func rateLimit(l *keyedLimiter, refuse func(c *gin.Context, retryAfter time.Duration)) gin.HandlerFunc {
-	return rateLimitBy(l, func(c *gin.Context) string { return ipKey(clientIP(c.Request)) }, refuse)
+	return rateLimitBy(l, func(c *gin.Context) string { return clientKey(c.Request) }, refuse)
 }
 
 // rateLimitBy refuses requests over l's limit for the key key returns.
@@ -287,7 +294,7 @@ func (g *zipGate) size() int {
 // (a zip that fails mid-stream aborts with http.ErrAbortHandler).
 func zipLimit(g *zipGate, refuse func(c *gin.Context, retryAfter time.Duration)) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		release, ok := g.Acquire(ipKey(clientIP(c.Request)))
+		release, ok := g.Acquire(clientKey(c.Request))
 		if !ok {
 			c.Abort()
 			refuse(c, zipBusyRetry)

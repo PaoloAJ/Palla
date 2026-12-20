@@ -77,7 +77,7 @@ func (d Deps) unlock(limiter *unlockLimiter) gin.HandlerFunc {
 			return
 		}
 
-		end, ok := limiter.Begin(ipKey(clientIP(r)), g.ID.String())
+		end, ok := limiter.Begin(clientKey(r), g.ID.String())
 		if !ok {
 			d.Client.Locked(w, r, g.Slug, g.Title, http.StatusTooManyRequests, tooManyAttempts)
 			return
