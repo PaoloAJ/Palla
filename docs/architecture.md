@@ -1,6 +1,6 @@
 # Palla — Architecture
 
-Status: milestone 1 built (sign-in, Drive client, upload spike). This document is the source of truth for how v1 is built. Update it when a decision changes.
+Status: milestone 3 built (client access, favorites, downloads, gallery settings and deletes); hardening and deploy are next. This document is the source of truth for how v1 is built. Update it when a decision changes.
 
 ## 1. Intent
 
@@ -131,7 +131,7 @@ Two systemd services run on the server, `cloudflared` and `palla`, plus Postgres
 | Background | Goroutine with `time.Ticker` for cleanup. No queue in v1. |
 | Image resizing | Browser at upload (`createImageBitmap` + `OffscreenCanvas`, EXIF via `exifr`); pure-Go resize (`golang.org/x/image/draw`) for server-side rebuilds |
 | Zip | Stdlib `archive/zip`, `Store` method, streamed to the response |
-| Crypto | `crypto/aes` + GCM for tokens; Argon2id (`golang.org/x/crypto/argon2`) for gallery passwords |
+| Crypto | `crypto/aes` + GCM for tokens; Argon2id (`golang.org/x/crypto/argon2`) for gallery passwords: m = 19456 KiB, t = 2, p = 1, 16-byte salt, 32-byte key, stored as a PHC string (`$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>`, raw std base64) and compared in constant time |
 | Rate limiting | `golang.org/x/time/rate`, in memory |
 | Logging | Stdlib `log/slog` (JSON to stdout) |
 | Ingress / TLS | Cloudflare Tunnel (`cloudflared`); no reverse proxy on the server in v1 |
@@ -235,21 +235,23 @@ Errors to surface clearly: Drive storage full (`storageQuotaExceeded`), revoked 
 
 ### 8.4 Client viewing
 1. The server renders `/g/:slug` from `gallery.Service.PublicGallery` (`internal/clientpage`); there is no SPA or API call. Open galleries get the photo grid; password-protected ones a password form; expired ones a 410 page; unknown links a 404 page.
-2. If the gallery has a password, the client posts it; on success the server sets a signed, gallery-scoped cookie. Attempts are rate-limited per IP + gallery.
+2. If the gallery has a password, the client posts it; on success the server sets a signed, gallery-scoped cookie `palla_ga_<galleryID>` = `<expiresUnix>.<mac>` (HMAC-SHA256 with `COOKIE_SIGNING_KEY` over the gallery ID, expiry and a fingerprint of the password hash; `Path=/`, 30 days, `HttpOnly`, `SameSite=Lax`, `Secure` on https). Changing or removing the password invalidates every earlier cookie. Attempts are rate-limited per client IP + gallery: a burst of 5, then 1 every 12 s (`rate.NewLimiter(rate.Every(12*time.Second), 5)`); limiters idle for 10 minutes are dropped. The client IP is `CF-Connecting-IP` if present, else the host part of `RemoteAddr`. The owner is never asked for the password.
 3. Images load from `/img/:photoId/:size`. A signed-in owner gets their own photos; anyone else gets a ready photo only when its gallery is open (not expired, no password), and every other request is the same 404. The app then serves the file from disk with `http.ServeContent` (handles `ETag`, `If-None-Match` and range requests) and `Cache-Control: private, max-age=…`.
 
 ### 8.5 Favorites
-Client enters an email once per gallery → `gallery_visitors` row + cookie. Toggling a heart writes to `favorites`. The photographer's dashboard lists favorites per visitor with a "copy filenames" button (comma-separated, Lightroom-friendly).
+Client enters an email once per gallery (trimmed, lowercased, not verified in v1) → `gallery_visitors` row + visitor cookie `palla_v_<galleryID>` = `<visitorID>.<mac>` (HMAC-SHA256 over the gallery and visitor IDs; `Path=/`, 365 days, same flags as the access cookie). The cookie counts only while its visitor row still exists in that gallery. Toggling a heart writes to `favorites`. The gallery's Favorites page lists favorites per visitor with a "Copy filenames" button: that visitor's favorites in gallery order, each filename without its extension, joined with `", "` (pastes into Lightroom's "Filename contains" filter).
 
 ### 8.6 Downloads
-- **Single photo:** `GET /dl/photo/:id` → access + `downloads` check → server calls Drive `files.get?alt=media` with the owner's token and pipes the stream to the client with `Content-Disposition: attachment`. Nothing is written to disk.
-- **Whole gallery:** `GET /dl/gallery/:slug.zip` → server fetches originals one at a time and streams them into a zip (store mode, since JPEGs don't compress).
-- If Drive returns 404/403 for a file (the photographer deleted it in Drive), mark the photo `missing`, skip it in zips, and flag it in the dashboard.
+- **Single photo:** `GET /dl/photo/:photoId` → access + `downloads` check → server calls Drive `files.get?alt=media` with the owner's token and pipes the stream to the client with `Content-Disposition: attachment` (UTF-8 filename via `mime.FormatMediaType`, the original filename kept). Nothing is written to disk.
+- **Whole gallery:** `GET /dl/gallery/:slug.zip` (Gin's param is `:file`, which must end in `.zip`) → server fetches originals one at a time and streams them into a zip (`archive/zip`, `Store` method, since JPEGs don't compress). Nothing is written to disk.
+- These are pages a browser navigates to, so refusals are HTML pages from `internal/clientpage`, never JSON. The owner can always download their own galleries, even with downloads off or the gallery expired. If Google access is revoked, downloads pause with a page saying so.
+- If Drive answers 404 for an original (the photographer deleted it in Drive), the photo becomes `missing`: it leaves the client grid, is skipped in zips, and the photographer's gallery page flags it "Missing from Drive" (its Delete still works).
 
 ### 8.7 Deleting
-- Photo deleted on the site → move the Drive file to trash (recoverable), delete the media files, delete the row.
-- Gallery deleted → trash the Drive folder, delete its media directory and rows.
-- Photographer deletes their account → revoke the Google token, delete all their rows and media; leave their Drive untouched.
+- Photo deleted on the site → move the Drive file to trash (recoverable), delete the row, remove `{MEDIA_DIR}/{galleryId}/{photoId}`.
+- Gallery deleted → trash the Drive folder, delete the row (cascades), remove `{MEDIA_DIR}/{galleryId}`.
+- If Drive says a file or folder is not found, it counts as already gone. If Google access is revoked, a photo or gallery delete fails with 409 `reconnect_required` and nothing is deleted. Media removal errors are logged, not returned.
+- Photographer deletes their account (typing their email to confirm) → revoke the Google token (a failure is logged and the delete continues), delete all their rows (cascades) and media, end the session; leave their Drive untouched.
 
 ### 8.8 Rebuilding copies
 `palla media rebuild [--gallery <id>]` (a subcommand of the same binary) downloads originals from Drive and regenerates the web-sized copies. Used after a disk loss or when sizes/quality change. This is why the media directory doesn't need backing up.
@@ -323,7 +325,8 @@ palla/
     google/                OAuth, token refresh + encryption, Drive client, resumable sessions
     gallery/               galleries, photos, favorites (business logic)
     media/                 disk layout, serving copies, rebuild
-    download/              single-file and streaming-zip downloads
+    download/              streaming zip writer only (download routes live in httpapi, access rules in gallery)
+    account/               account deletion (revoke Google token, delete rows and media)
     jobs/                  scheduled cleanup
     config/                env loading
     db/                    sqlc-generated queries
