@@ -54,6 +54,7 @@ beforeEach(() => {
 
 afterEach(() => {
   viewer?.close()
+  viewer?.destroy()
   viewer = undefined
   vi.restoreAllMocks()
   document.body.innerHTML = ''
@@ -328,6 +329,81 @@ test('no Download link unless the grid allows downloads', () => {
     expect(downloadLink()).toBeNull()
     expect(dialog().textContent).not.toContain('Download')
     viewer?.close()
+    viewer?.destroy()
+    viewer = undefined
     document.body.innerHTML = ''
   }
+})
+
+test('a pinch-zoomed page does not swipe or close', () => {
+  Object.defineProperty(window, 'visualViewport', { value: { scale: 2 }, configurable: true })
+  try {
+    create()
+    clickTile(1)
+    pointer('pointerdown', 300, 200)
+    pointer('pointerup', 200, 210)
+    expect(counter()).toContain('2 / 3')
+    pointer('pointerdown', 200, 100)
+    pointer('pointerup', 200, 300)
+    expect(dialog().hidden).toBe(false)
+  } finally {
+    delete (window as { visualViewport?: unknown }).visualViewport
+  }
+})
+
+test('closing clears the photo so reopening never shows the previous one', () => {
+  create()
+  clickTile(0)
+  key('Escape')
+  expect(photo().hasAttribute('srcset')).toBe(false)
+  expect(photo().alt).toBe('')
+  clickTile(2)
+  expect(photo().getAttribute('srcset')).toBe('/img/ccc/m 1600w, /img/ccc/l 2560w')
+})
+
+test('arrow keys held with Cmd, Ctrl or Alt are left to the browser', () => {
+  create()
+  clickTile(1)
+  for (const mod of ['metaKey', 'ctrlKey', 'altKey']) {
+    const e = new KeyboardEvent('keydown', { key: 'ArrowRight', [mod]: true, bubbles: true, cancelable: true })
+    document.dispatchEvent(e)
+    expect(counter()).toContain('2 / 3')
+  }
+  key('ArrowRight')
+  expect(counter()).toContain('3 / 3')
+})
+
+test('Forward onto a photo link reopens the viewer on that photo', () => {
+  create()
+  clickTile(0)
+  key('Escape')
+  expect(dialog().hidden).toBe(true)
+  history.replaceState({ viewer: true }, '', '/g/abc#p=ccc')
+  window.dispatchEvent(new PopStateEvent('popstate', { state: { viewer: true } }))
+  expect(dialog().hidden).toBe(false)
+  expect(photo().alt).toBe('Photo 3 of 3')
+  // The entry came from the viewer, so closing goes back over it again.
+  back.mockClear()
+  key('Escape')
+  expect(back).toHaveBeenCalledTimes(1)
+})
+
+test('popstate onto an unknown photo link closes the viewer', () => {
+  create()
+  clickTile(0)
+  history.replaceState(null, '', '/g/abc#p=zzz')
+  window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+  expect(dialog().hidden).toBe(true)
+})
+
+test('destroy removes the dialog and stops listening', () => {
+  const v = create()
+  clickTile(0)
+  v.destroy()
+  viewer = undefined
+  expect(document.querySelector('.viewer')).toBeNull()
+  expect(clickTile(1)).toBe(false)
+  history.replaceState({ viewer: true }, '', '/g/abc#p=bbb')
+  window.dispatchEvent(new PopStateEvent('popstate', { state: { viewer: true } }))
+  expect(document.querySelector('.viewer')).toBeNull()
 })

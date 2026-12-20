@@ -89,15 +89,19 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     closeButton.focus()
   }
 
+  // Records the shown photo in the URL. Only opening adds a history entry;
+  // stepping replaces it, so Back always closes the viewer.
+  function setHash(i: number, push = false) {
+    if (push) history.pushState({ viewer: true }, '', '#p=' + id(i))
+    else history.replaceState({ viewer: true }, '', '#p=' + id(i))
+  }
+
   function open(i: number) {
     if (i < 0 || i >= links.length) return
     const wasOpen = !el.hidden
     reveal(i)
-    if (wasOpen) history.replaceState({ viewer: true }, '', '#p=' + id(i))
-    else {
-      history.pushState({ viewer: true }, '', '#p=' + id(i))
-      pushed = true
-    }
+    setHash(i, !wasOpen)
+    if (!wasOpen) pushed = true
   }
 
   function step(by: number) {
@@ -105,7 +109,7 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     const i = neighbor(current, by)
     if (i === -1) return
     show(i)
-    history.replaceState({ viewer: true }, '', '#p=' + id(i))
+    setHash(i)
   }
 
   function next() {
@@ -121,6 +125,11 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     if (el.hidden) return false
     el.hidden = true
     document.removeEventListener('keydown', onKey)
+    // Drop the photo, so the next open starts blank instead of showing this
+    // one until the new image loads.
+    img.removeAttribute('srcset')
+    img.alt = ''
+    img.classList.remove('viewer-change')
     links[current].focus()
     return true
   }
@@ -133,6 +142,10 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   }
 
   function onKey(e: KeyboardEvent) {
+    // Cmd, Ctrl or Alt with an arrow is a browser or system shortcut.
+    if (e.metaKey || e.ctrlKey || e.altKey) {
+      if (e.key !== 'Escape' && e.key !== 'Tab') return
+    }
     if (e.key === 'ArrowLeft') prev()
     else if (e.key === 'ArrowRight') next()
     else if (e.key === 'Escape') close()
@@ -147,14 +160,15 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     }
   }
 
-  grid.addEventListener('click', (e) => {
+  function onGridClick(e: MouseEvent) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     const link = (e.target as Element).closest<HTMLAnchorElement>('a[data-photo]')
     const i = link ? links.indexOf(link) : -1
     if (i === -1) return
     e.preventDefault()
     if (root.dataset.view !== 'reel') open(i)
-  })
+  }
+  grid.addEventListener('click', onGridClick)
 
   // Only a lone first finger swipes: a second finger (a pinch) or a
   // cancelled pointer ends the gesture, so pinching can't step or close.
@@ -169,15 +183,37 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     const dx = e.clientX - start.x
     const dy = e.clientY - start.y
     start = null
+    // Zoomed in, a one-finger drag pans the photo.
+    if ((window.visualViewport?.scale ?? 1) > 1) return
+    // A swipe must travel 50px and be more sideways than up or down, so a
+    // drifting downward swipe still closes and a wobbly sideways one steps.
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1)
     else if (dy > 80) close()
   })
 
-  window.addEventListener('popstate', () => {
-    if (hashId() !== null) return
-    hide()
-    pushed = false
-  })
+  // Back closes the viewer; Forward onto a photo link reopens it there. An
+  // entry whose state the viewer wrote sits on top of the gallery's own, so
+  // closing from it goes back again.
+  function onPop() {
+    const h = hashId()
+    const i = h === null ? -1 : links.findIndex((a) => a.dataset.photo === h)
+    if (i === -1) {
+      hide()
+      pushed = false
+      return
+    }
+    reveal(i)
+    pushed = history.state?.viewer === true
+  }
+  window.addEventListener('popstate', onPop)
+
+  // Removes the dialog and every listener outside it; history is left as is.
+  function destroy() {
+    document.removeEventListener('keydown', onKey)
+    grid.removeEventListener('click', onGridClick)
+    window.removeEventListener('popstate', onPop)
+    el.remove()
+  }
 
   const deep = hashId()
   const at = deep === null ? -1 : links.findIndex((a) => a.dataset.photo === deep)
@@ -186,5 +222,5 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     history.replaceState({ viewer: true }, '', location.href)
   }
 
-  return { open, close, next, prev }
+  return { open, close, next, prev, destroy }
 }

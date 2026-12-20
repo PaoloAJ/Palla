@@ -283,8 +283,11 @@ body {
   }
 }
 
+/* Lock the page behind the viewer, keeping the scrollbar's space so the
+   grid doesn't shift sideways as it opens and closes. */
 :root:has(.viewer:not([hidden])) {
   overflow: hidden;
+  scrollbar-gutter: stable;
 }
 
 .viewer img {
