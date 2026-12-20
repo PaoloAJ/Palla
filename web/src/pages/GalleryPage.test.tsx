@@ -1,4 +1,4 @@
-import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
@@ -335,5 +335,82 @@ describe('gallery page restyle', () => {
     const drop = screen.getByText('Drop photos here, or').closest('.drop')
     expect(drop).not.toBeNull()
     expect(drop).not.toHaveAttribute('style')
+  })
+})
+
+describe('gallery page links, deletes and missing photos', () => {
+  const galleryBody = (photos: Photo[]) =>
+    JSON.stringify({
+      gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: photos.length, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null },
+      photos,
+    })
+
+  function stubWithDelete(photos: Photo[], onDelete: () => Response) {
+    const f = vi.fn(async (_u: string, init?: RequestInit) =>
+      init?.method === 'DELETE' ? onDelete() : new Response(galleryBody(photos), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', f)
+    return f
+  }
+
+  const deletes = (f: ReturnType<typeof stubWithDelete>) => f.mock.calls.filter((c) => c[1]?.method === 'DELETE')
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('links to settings and favorites', async () => {
+    stubGallery([])
+    await renderPage()
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/galleries/g1/settings')
+    expect(screen.getByRole('link', { name: 'Favorites' })).toHaveAttribute('href', '/galleries/g1/favorites')
+  })
+
+  it('delete confirmed removes the photo', async () => {
+    const f = stubWithDelete([photo('p1', 'a.jpg'), photo('p2', 'b.jpg', 4000, 3000, 2)], () => new Response(null, { status: 204 }))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await renderPage()
+    const tile = screen.getByAltText('a.jpg').closest('li')!
+    fireEvent.click(within(tile).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByAltText('a.jpg')).not.toBeInTheDocument())
+    expect(confirm).toHaveBeenCalledWith('Delete a.jpg? It moves to your Google Drive trash.')
+    expect(deletes(f).map((c) => c[0])).toEqual(['/api/photos/p1'])
+    expect(screen.getByAltText('b.jpg')).toBeInTheDocument()
+  })
+
+  it('delete cancelled keeps it', async () => {
+    const f = stubWithDelete([photo('p1', 'a.jpg')], () => new Response(null, { status: 204 }))
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(screen.getByAltText('a.jpg')).toBeInTheDocument()
+    expect(deletes(f)).toHaveLength(0)
+  })
+
+  it('delete failure shows reconnect message', async () => {
+    stubWithDelete([photo('p1', 'a.jpg'), photo('p2', 'b.jpg', 4000, 3000, 2)], () =>
+      new Response(JSON.stringify({ error: 'reconnect_required' }), { status: 409 }),
+    )
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await renderPage()
+    const tile = screen.getByAltText('a.jpg').closest('li')!
+    fireEvent.click(within(tile).getByRole('button', { name: 'Delete' }))
+    expect(await within(tile).findByText('Palla lost access to your Google Drive.')).toBeInTheDocument()
+    expect(within(tile).getByRole('link', { name: 'Reconnect Google' })).toHaveAttribute('href', '/auth/google')
+    expect(screen.getByAltText('a.jpg')).toBeInTheDocument()
+    expect(within(tile).getByRole('button', { name: 'Delete' })).toBeEnabled()
+  })
+
+  it('missing photo shows the note', async () => {
+    const f = stubWithDelete([photo('p1', 'a.jpg'), { ...photo('p2', 'gone.jpg', 4000, 3000, 2), status: 'missing' }], () =>
+      new Response(null, { status: 204 }),
+    )
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await renderPage()
+    const note = screen.getByText('Missing from Drive')
+    const tile = note.closest('li')!
+    expect(tile.querySelector('img')).toBeNull()
+    expect(screen.getAllByText('Missing from Drive')).toHaveLength(1)
+    fireEvent.click(within(tile).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByText('Missing from Drive')).not.toBeInTheDocument())
+    expect(deletes(f).map((c) => c[0])).toEqual(['/api/photos/p2'])
   })
 })
