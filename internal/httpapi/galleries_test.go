@@ -555,3 +555,31 @@ func TestGetGalleryIncludesMissingWithStatus(t *testing.T) {
 		t.Errorf("statuses = %v", status)
 	}
 }
+
+func TestRecheckPhotoRoute(t *testing.T) {
+	e := newEnv(t)
+	g := e.createGallery(t)
+	id := e.dbPhoto(t, g.ID, "missing")
+	path := "/api/photos/" + id + "/recheck"
+
+	e.expect(t, e.do(e.other, "POST", path, nil), http.StatusNotFound, "not_found")
+	e.expect(t, e.do(e.owner, "POST", "/api/photos/nope/recheck", nil), http.StatusBadRequest, "invalid_request")
+
+	// Drive has no such file: still missing.
+	rec := e.do(e.owner, "POST", path, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"missing"`) {
+		t.Fatalf("absent: %d %s", rec.Code, rec.Body)
+	}
+	// Check again once it is back (a second photo, since the first was just checked).
+	id2 := e.dbPhoto(t, g.ID, "missing")
+	e.drive.Mu.Lock()
+	e.drive.Files = map[string]google.FileInfo{e.drivePhotoFile(t, id2): {ID: "x"}}
+	e.drive.Mu.Unlock()
+	rec = e.do(e.owner, "POST", "/api/photos/"+id2+"/recheck", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"ready"`) {
+		t.Fatalf("present: %d %s", rec.Code, rec.Body)
+	}
+
+	e.tokens.Err = google.ErrReconnect
+	e.expect(t, e.do(e.owner, "POST", path, nil), http.StatusConflict, "reconnect_required")
+}

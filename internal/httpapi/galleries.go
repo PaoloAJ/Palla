@@ -363,3 +363,17 @@ func (d Deps) deleteGallery(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 }
+
+// recheckPhoto looks again for a missing photo's original in Drive.
+func (d Deps) recheckPhoto(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	p, err := d.Galleries.RecheckPhoto(c.Request.Context(), currentUser(c), id)
+	if err != nil {
+		driveError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toPhoto(p))
+}

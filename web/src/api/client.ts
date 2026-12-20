@@ -107,6 +107,11 @@ async function deleteGallery(id: string): Promise<void> {
   await request(`/api/galleries/${id}`, { method: 'DELETE' })
 }
 
+async function recheckPhoto(id: string): Promise<Photo> {
+  const res = await request(`/api/photos/${id}/recheck`, { method: 'POST' })
+  return (await res.json()) as Photo
+}
+
 async function deletePhoto(id: string): Promise<void> {
   await request(`/api/photos/${id}`, { method: 'DELETE' })
 }
@@ -128,6 +133,7 @@ export const api = {
   galleryFavorites,
   deleteGallery,
   deletePhoto,
+  recheckPhoto,
   deleteAccount,
 }
 

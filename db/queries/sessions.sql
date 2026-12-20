@@ -6,3 +6,6 @@ SELECT user_id FROM sessions WHERE id = $1 AND expires_at > now();
 
 -- name: DeleteSession :exec
 DELETE FROM sessions WHERE id = $1;
+
+-- name: DeleteExpiredSessions :execrows
+DELETE FROM sessions WHERE expires_at <= now();

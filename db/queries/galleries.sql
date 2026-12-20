@@ -44,3 +44,6 @@ DELETE FROM galleries WHERE id = $1 AND owner_id = $2;
 
 -- name: ListGalleryIDsByOwner :many
 SELECT id FROM galleries WHERE owner_id = $1;
+
+-- name: GalleryExists :one
+SELECT EXISTS (SELECT 1 FROM galleries WHERE id = $1);

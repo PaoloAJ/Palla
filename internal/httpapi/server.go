@@ -86,6 +86,7 @@ func New(d Deps) http.Handler {
 	api.PUT("/photos/:id/sizes/:size", d.putSize)
 	api.POST("/photos/:id/complete", d.completePhoto)
 	api.DELETE("/photos/:id", d.deletePhoto)
+	api.POST("/photos/:id/recheck", d.recheckPhoto)
 
 	// Web-sized copies sit outside /api so <img> tags can use them. Owners see
 	// their own ready photos; anyone else, including a request with an invalid

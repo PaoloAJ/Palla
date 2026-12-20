@@ -4,11 +4,13 @@ package media
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -139,4 +141,102 @@ func removeDir(dir string) error {
 		return fmt.Errorf("media: remove %s: %w", dir, err)
 	}
 	return nil
+}
+
+// SweepOrphans removes copies that no database row owns. It looks only at
+// UUID-named directories: {Dir}/{gallery} and {Dir}/{gallery}/{photo}. A
+// directory is removed when exists says no row has its ID and its own
+// modification time is before olderThan, so a copy written moments before its
+// row is visible is left alone. Files, symlinks and names that are not UUIDs
+// are never touched, and nothing is followed through a symlink. exists is
+// called with kind "gallery" or "photo". A directory that can't be read or
+// removed is logged by the caller through the returned error after the walk;
+// the sweep still covers the rest.
+func (s *Store) SweepOrphans(ctx context.Context, olderThan time.Time, exists func(kind string, id uuid.UUID) (bool, error)) (removed int, err error) {
+	var errs []error
+	galleries, err := os.ReadDir(s.Dir)
+	if err != nil {
+		return 0, fmt.Errorf("media: read %s: %w", s.Dir, err)
+	}
+	for _, ge := range galleries {
+		if err := ctx.Err(); err != nil {
+			return removed, err
+		}
+		gid, ok := uuidDir(ge)
+		if !ok {
+			continue
+		}
+		gdir := filepath.Join(s.Dir, ge.Name())
+		live, err := exists("gallery", gid)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !live {
+			if old, err := dirOlderThan(gdir, olderThan); err != nil {
+				errs = append(errs, err)
+			} else if old {
+				if err := removeDir(gdir); err != nil {
+					errs = append(errs, err)
+				} else {
+					removed++
+				}
+			}
+			continue
+		}
+		photos, err := os.ReadDir(gdir)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, pe := range photos {
+			pid, ok := uuidDir(pe)
+			if !ok {
+				continue
+			}
+			live, err := exists("photo", pid)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if live {
+				continue
+			}
+			pdir := filepath.Join(gdir, pe.Name())
+			if old, err := dirOlderThan(pdir, olderThan); err != nil {
+				errs = append(errs, err)
+			} else if old {
+				if err := removeDir(pdir); err != nil {
+					errs = append(errs, err)
+				} else {
+					removed++
+				}
+			}
+		}
+	}
+	return removed, errors.Join(errs...)
+}
+
+// uuidDir reports whether the entry is a real directory (not a symlink to
+// one) named with a canonical lower-case UUID.
+func uuidDir(e os.DirEntry) (uuid.UUID, bool) {
+	if !e.Type().IsDir() {
+		return uuid.UUID{}, false
+	}
+	id, err := uuid.Parse(e.Name())
+	if err != nil || id == uuid.Nil || id.String() != e.Name() {
+		return uuid.UUID{}, false
+	}
+	return id, true
+}
+
+func dirOlderThan(dir string, t time.Time) (bool, error) {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return info.IsDir() && info.ModTime().Before(t), nil
 }

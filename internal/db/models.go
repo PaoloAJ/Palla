@@ -47,18 +47,19 @@ type GoogleCredential struct {
 }
 
 type Photo struct {
-	ID          uuid.UUID
-	GalleryID   uuid.UUID
-	DriveFileID *string
-	Filename    string
-	Mime        string
-	Bytes       int64
-	Width       int32
-	Height      int32
-	TakenAt     *time.Time
-	Position    int32
-	Status      string
-	CreatedAt   time.Time
+	ID               uuid.UUID
+	GalleryID        uuid.UUID
+	DriveFileID      *string
+	Filename         string
+	Mime             string
+	Bytes            int64
+	Width            int32
+	Height           int32
+	TakenAt          *time.Time
+	Position         int32
+	Status           string
+	CreatedAt        time.Time
+	MissingCheckedAt *time.Time
 }
 
 type Session struct {

@@ -23,6 +23,7 @@ import (
 	"palla/internal/gallery"
 	"palla/internal/google"
 	"palla/internal/httpapi"
+	"palla/internal/jobs"
 	"palla/internal/media"
 	"palla/web"
 )
@@ -97,6 +98,8 @@ func serve() error {
 		// At most four Argon2 password checks at once, process-wide.
 		PasswordSlots: make(chan struct{}, 4),
 	}
+	runner := &jobs.Runner{Q: q, Media: store, Galleries: galleries}
+	go runner.Run(ctx)
 
 	webFS, err := fs.Sub(web.Dist, "dist")
 	if err != nil {

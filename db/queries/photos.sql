@@ -47,3 +47,28 @@ WHERE p.id = $1;
 
 -- name: DeletePhoto :exec
 DELETE FROM photos WHERE id = $1;
+
+-- name: ListAbandonedUploads :many
+SELECT id, gallery_id FROM photos
+WHERE status = 'uploading' AND created_at < $1
+ORDER BY created_at
+LIMIT 500;
+
+-- name: ListMissingToCheck :many
+SELECT p.id, p.gallery_id, g.owner_id, p.drive_file_id
+FROM photos p
+JOIN galleries g ON g.id = p.gallery_id
+WHERE p.status = 'missing' AND p.drive_file_id IS NOT NULL
+  AND (p.missing_checked_at IS NULL OR p.missing_checked_at < sqlc.arg('before')::timestamptz)
+ORDER BY p.missing_checked_at NULLS FIRST, p.id
+LIMIT sqlc.arg('limit');
+
+-- name: MarkPhotoChecked :exec
+UPDATE photos SET status = sqlc.arg('status'), missing_checked_at = now()
+WHERE id = sqlc.arg('id') AND status = 'missing';
+
+-- name: PhotoExists :one
+SELECT EXISTS (SELECT 1 FROM photos WHERE id = $1);
+
+-- name: DeleteUploadingPhoto :execrows
+DELETE FROM photos WHERE id = $1 AND status = 'uploading';

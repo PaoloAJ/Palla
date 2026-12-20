@@ -65,6 +65,17 @@ func (q *Queries) DeleteGallery(ctx context.Context, arg DeleteGalleryParams) (i
 	return result.RowsAffected(), nil
 }
 
+const galleryExists = `-- name: GalleryExists :one
+SELECT EXISTS (SELECT 1 FROM galleries WHERE id = $1)
+`
+
+func (q *Queries) GalleryExists(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, galleryExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const getGallery = `-- name: GetGallery :one
 SELECT id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at FROM galleries WHERE id = $1 AND owner_id = $2
 `
