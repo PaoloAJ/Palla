@@ -52,6 +52,9 @@ type Pages struct {
 // New parses the embedded templates. publicURL is the site's base URL, used
 // for absolute link-preview image URLs.
 func New(g Galleries, assets Assets, publicURL string, now func() time.Time) (*Pages, error) {
+	if !assets.Dev && assets.Script == "" {
+		return nil, errors.New("clientpage: no client script to serve; run cd web && npm run build")
+	}
 	p := &Pages{g: g, assets: assets, publicURL: strings.TrimRight(publicURL, "/"), now: now,
 		tmpl: map[string]*template.Template{}}
 	for _, name := range []string{"gallery", "locked", "expired", "notfound", "message"} {

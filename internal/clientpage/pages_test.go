@@ -530,3 +530,30 @@ func TestGalleryFavoritesError(t *testing.T) {
 		t.Errorf("status = %d, want 500", rec.Code)
 	}
 }
+
+// A page with no script and no styles would look broken to every visitor, so
+// a missing build must fail at startup rather than render silently.
+func TestNewRefusesEmptyAssets(t *testing.T) {
+	if _, err := New(&fakeGalleries{}, Assets{}, "https://palla.example", time.Now); err == nil {
+		t.Error("New with empty Assets: err = nil, want an error")
+	}
+}
+
+// A template that fails part way must not send half a page.
+func TestTemplateErrorIsA500(t *testing.T) {
+	p := newPages(t, &fakeGalleries{view: openView("Wedding", photo(1, 3000, 2000))}, built)
+	p.tmpl["gallery"] = template.Must(template.New("broken").Parse(`{{define "layout"}}<html>{{.NoSuchField}}{{end}}`))
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		rec := httptest.NewRecorder()
+		p.Gallery(rec, httptest.NewRequest(method, "/g/abcdefghjkmn", nil), "abcdefghjkmn", Viewer{})
+		if rec.Code != http.StatusInternalServerError {
+			t.Errorf("%s: status = %d, want 500", method, rec.Code)
+		}
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("%s: Cache-Control = %q, want no-store", method, cc)
+		}
+		if strings.Contains(rec.Body.String(), "<html>") {
+			t.Errorf("%s: partial page sent: %q", method, rec.Body)
+		}
+	}
+}

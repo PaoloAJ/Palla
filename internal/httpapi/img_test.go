@@ -59,6 +59,15 @@ func TestImgVisitorAccess(t *testing.T) {
 	g2 := e.createGallery(t)
 	pending := e.register(t, g2.ID)
 	e.expect(t, e.do(nil, "GET", "/img/"+pending+"/s", nil), http.StatusNotFound, "not_found")
+	// Its copies are on disk, but until the original is confirmed nobody is
+	// served them: not visitors, not another photographer, not the owner.
+	e.putAll(t, pending)
+	for name, who := range map[string]*http.Cookie{"visitor": nil, "other": e.other, "owner": e.owner} {
+		rec := e.do(who, "GET", "/img/"+pending+"/s", nil)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("uploading photo as %s: status = %d, want 404", name, rec.Code)
+		}
+	}
 	e.expect(t, e.do(nil, "GET", "/img/00000000-0000-0000-0000-000000000000/s", nil), http.StatusNotFound, "not_found")
 	e.expect(t, e.do(nil, "GET", "/img/not-a-uuid/s", nil), http.StatusNotFound, "not_found")
 	e.expect(t, e.do(nil, "GET", "/img/"+photo+"/x", nil), http.StatusNotFound, "not_found")

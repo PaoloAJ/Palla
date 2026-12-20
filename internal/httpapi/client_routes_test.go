@@ -34,6 +34,15 @@ func TestClientGalleryRoutes(t *testing.T) {
 		t.Errorf("HEAD /g/slug: %d with %d body bytes", rec.Code, rec.Body.Len())
 	}
 
+	// The page only answers GET and HEAD; other methods are told so, for a
+	// known slug and an unknown one alike, so the answer reveals nothing.
+	for _, slug := range []string{g.Gallery.Slug, "unknownslug1"} {
+		rec = e.do(nil, "PUT", "/g/"+slug, nil)
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("PUT /g/%s: %d, want 405", slug, rec.Code)
+		}
+	}
+
 	rec = e.do(nil, "GET", "/g/unknownslug1", nil)
 	if rec.Code != http.StatusNotFound || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") ||
 		!strings.Contains(rec.Body.String(), "Gallery not found") {
