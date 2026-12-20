@@ -324,7 +324,7 @@
   outline-offset: 2px;
 }
 
-.settings .muted {
+.muted {
   color: var(--ink-2);
 }
 

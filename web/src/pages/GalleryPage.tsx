@@ -5,6 +5,7 @@ import { api, errorCode, isTerminal } from '../api/client'
 import type { Gallery, Photo } from '../api/types'
 import ErrorMessage from '../components/ErrorMessage'
 import ThemeControl from '../components/ThemeControl'
+import { copyText } from '../lib/clipboard'
 import { runQueue, uploadPhoto } from '../lib/uploader'
 import type { UploadState } from '../lib/uploader'
 
@@ -29,6 +30,7 @@ export default function GalleryPage() {
   const [rows, setRows] = useState<Row[]>([])
   const [dragging, setDragging] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
   const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set())
   const [deleteErrors, setDeleteErrors] = useState<Record<string, string>>({})
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -125,13 +127,15 @@ export default function GalleryPage() {
   }
 
   function copyLink(url: string) {
-    navigator.clipboard.writeText(url).then(
-      () => {
-        setCopied(true)
-        clearTimeout(copyTimer.current)
-        copyTimer.current = setTimeout(() => setCopied(false), 2000)
-      },
-      () => {},
+    const show = (ok: boolean) => {
+      setCopied(ok)
+      setCopyFailed(!ok)
+      clearTimeout(copyTimer.current)
+      copyTimer.current = setTimeout(() => (ok ? setCopied(false) : setCopyFailed(false)), ok ? 2000 : 6000)
+    }
+    copyText(url).then(
+      () => show(true),
+      () => show(false),
     )
   }
 
@@ -179,6 +183,11 @@ export default function GalleryPage() {
         <button type="button" className="text-button" onClick={() => copyLink(clientUrl)}>
           {copied ? 'Link copied' : 'Copy link'}
         </button>
+        {copyFailed && (
+          <span className="muted" role="alert">
+            Couldn't copy. Select the link and copy it by hand.
+          </span>
+        )}
       </p>
       <div
         className={dragging ? 'drop is-dragging' : 'drop'}

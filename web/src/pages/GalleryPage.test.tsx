@@ -306,15 +306,53 @@ describe('gallery page restyle', () => {
     expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
   })
 
-  it('does nothing visible when copying fails', async () => {
+  it('restarts the two seconds when the link is copied again', async () => {
+    stubClipboard(vi.fn().mockResolvedValue(undefined))
+    stubSlugGallery()
+    await renderPage()
+    vi.useFakeTimers()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Link copied' }))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+    expect(screen.getByText('Link copied')).toBeInTheDocument()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
+  })
+
+  it('says so when copying fails', async () => {
     const writeText = vi.fn().mockRejectedValue(new Error('denied'))
     stubClipboard(writeText)
     stubSlugGallery()
     await renderPage()
     fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
-    await waitFor(() => expect(writeText).toHaveBeenCalled())
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't copy. Select the link and copy it by hand.")
     expect(screen.queryByText('Link copied')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
+  })
+
+  it('copies on a plain-http page that has no clipboard API', async () => {
+    const execCommand = vi.fn(() => true)
+    Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true })
+    try {
+      stubSlugGallery()
+      await renderPage()
+      fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
+      expect(await screen.findByText('Link copied')).toBeInTheDocument()
+      expect(execCommand).toHaveBeenCalledWith('copy')
+    } finally {
+      Reflect.deleteProperty(document, 'execCommand')
+    }
   })
 
   it('shows the client link', async () => {
