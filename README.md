@@ -58,7 +58,7 @@ createdb palla_test
 cp .env.local.example .env.local     # fill in the dev Google OAuth client
 
 # every day: two terminals
-go run ./cmd/palla serve             # API on http://localhost:8080
+make dev-api                         # API on http://localhost:8080 (WEB_DEV=1 go run ./cmd/palla serve)
 cd web && npm install && npm run dev # app on http://localhost:5173 (proxies API calls to :8080)
 
 # tests
@@ -87,3 +87,4 @@ Google setup for dev: create a separate OAuth client ("Palla dev", type Web appl
 | `DRIVE_ROOT_NAME` | Drive folder name, default `Palla` (dev: `Palla (dev)`) |
 | `TOKEN_ENCRYPTION_KEY` | encrypts stored Google tokens |
 | `COOKIE_SIGNING_KEY` | signs session and gallery-access cookies |
+| `WEB_DEV` | dev only: `1` makes client gallery pages load their script and styles from the Vite dev server, even if `web/dist` holds an old build. `make dev-api` sets it; refused with an https `PUBLIC_URL` |

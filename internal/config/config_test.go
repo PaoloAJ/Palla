@@ -113,3 +113,34 @@ func TestLoadReportsEveryProblem(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadWebDev(t *testing.T) {
+	for _, tc := range []struct {
+		value, publicURL string
+		want, wantErr    bool
+	}{
+		{"", "https://gallery.example.com", false, false},
+		{"1", "http://localhost:5173", true, false},
+		{"true", "http://localhost:5173", true, false},
+		{"0", "http://localhost:5173", false, false},
+		{"yes", "http://localhost:5173", false, true},
+		// The Vite dev server only ever runs on the Mac, so an https public
+		// URL with WEB_DEV set is a production mistake.
+		{"1", "https://gallery.example.com", false, true},
+	} {
+		env := validEnv()
+		env["PUBLIC_URL"] = tc.publicURL
+		env["WEB_DEV"] = tc.value
+		c, err := Load(getenv(env))
+		if (err != nil) != tc.wantErr {
+			t.Errorf("WEB_DEV=%q PUBLIC_URL=%s: err = %v, want error %v", tc.value, tc.publicURL, err, tc.wantErr)
+			continue
+		}
+		if err == nil && c.WebDev != tc.want {
+			t.Errorf("WEB_DEV=%q: WebDev = %v, want %v", tc.value, c.WebDev, tc.want)
+		}
+		if err != nil && !strings.Contains(err.Error(), "WEB_DEV") {
+			t.Errorf("WEB_DEV=%q: error %q does not name WEB_DEV", tc.value, err)
+		}
+	}
+}

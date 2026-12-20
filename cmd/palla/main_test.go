@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"palla/internal/db/testdb"
@@ -183,5 +184,20 @@ func TestServeLifecycle(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), `"msg":"listening"`) {
 		t.Errorf("no JSON listening log: %s", stdout.String())
+	}
+}
+
+// A built web app left in web/dist must not stop dev mode: with WEB_DEV the
+// client pages load from the Vite dev server whatever the embed holds.
+func TestClientAssetsWebDev(t *testing.T) {
+	built := fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}}
+
+	a, err := clientAssets(true, built)
+	if err != nil || !a.Dev {
+		t.Errorf("WEB_DEV with a build: assets = %+v, err = %v; want dev assets", a, err)
+	}
+	// Without WEB_DEV the build is used, so this manifest-less one is refused.
+	if _, err := clientAssets(false, built); err == nil {
+		t.Error("no WEB_DEV with a broken build: err = nil, want the manifest error")
 	}
 }
