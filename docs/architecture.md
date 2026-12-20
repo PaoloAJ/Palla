@@ -203,6 +203,8 @@ favorites
 
 Every query on photographer data is scoped by `owner_id`; every client query is scoped by the gallery the visitor has access to.
 
+**Capture time:** `photos.taken_at` holds the camera's wall-clock time (EXIF `DateTimeOriginal`) stored as if it were UTC, with any offset ignored, so it never shifts with the time zone of the uploader's browser or the server. A photo shot at 14:03 shows 14:03 everywhere. Zip entries carry only that wall clock as a DOS date and time (or `created_at` in the server's local zone when there is no `taken_at`), with no extended timestamp, so unzip tools and Lightroom show the camera's time as it is.
+
 **Media paths:** `/var/lib/palla/media/{galleryId}/{photoId}/{size}.jpg` with sizes `s` (400px long edge, grid), `m` (1600px, lightbox), `l` (2560px, large screens). JPEG at ~0.82 quality. About 1.1 MB per photo in total, so 100,000 photos ≈ 110 GB of disk.
 
 **Drive layout:** `My Drive/Palla/{Gallery title}/` with originals under their original filenames. Folder IDs are stored, so renames in Drive don't break anything.

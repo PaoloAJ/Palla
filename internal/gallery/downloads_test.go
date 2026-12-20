@@ -331,3 +331,28 @@ func TestZipGalleryRules(t *testing.T) {
 		t.Errorf("owner: files = %d, err = %v", len(files), err)
 	}
 }
+
+func TestZipGalleryUsesTakenAtWallClock(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	ctx := context.Background()
+	g := newGallery(t, f)
+	withTaken := addPhoto(t, f, g, "a.jpg", true)
+	without := addPhoto(t, f, g, "b.jpg", true)
+	// Stored as the camera's wall clock in UTC; the session zone must not matter.
+	if _, err := f.tx.Exec(ctx, "UPDATE photos SET taken_at=$1 WHERE id=$2", time.Date(2026, 12, 18, 14, 3, 0, 0, time.UTC), withTaken.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, files, _, err := f.svc.ZipGallery(ctx, g.Slug, uuid.Nil, pubNow, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := files[0].Modified
+	if a.Hour() != 14 || a.Minute() != 3 || a.Day() != 18 {
+		t.Errorf("taken wall clock = %v, want 14:03 on the 18th", a)
+	}
+	c := without.CreatedAt.In(time.Local)
+	b := files[1].Modified
+	if b.Location() != time.Local || b.Hour() != c.Hour() || b.Minute() != c.Minute() || b.Day() != c.Day() {
+		t.Errorf("created wall clock = %v, want %v in time.Local", b, c)
+	}
+}

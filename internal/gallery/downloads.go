@@ -119,9 +119,12 @@ func (s *Service) ZipGallery(ctx context.Context, slug string, viewer uuid.UUID,
 		if p.DriveFileID == nil {
 			continue
 		}
-		modified := p.CreatedAt
+		// A zip entry carries only a wall-clock time. taken_at holds the camera's
+		// clock stored as UTC, so read its UTC fields; created_at is a real
+		// instant, shown in the server's zone.
+		modified := p.CreatedAt.In(time.Local)
 		if p.TakenAt != nil {
-			modified = *p.TakenAt
+			modified = p.TakenAt.UTC()
 		}
 		files = append(files, download.File{Name: p.Filename, Modified: modified, Key: p})
 	}
