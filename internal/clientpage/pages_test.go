@@ -187,14 +187,17 @@ func TestOpenGallery(t *testing.T) {
 	id1 := "00000000-0000-0000-0000-000000000001"
 	first := `<li style="--r:1.5000"><a href="/img/` + id1 + `/l" data-photo="` + id1 + `" data-index="0">` +
 		`<img src="/img/` + id1 + `/s" srcset="/img/` + id1 + `/s 400w, /img/` + id1 + `/m 1600w" ` +
-		`sizes="(min-width: 640px) 300px, 180px" data-sizes="(min-width: 640px) 300px, 180px" width="3000" height="2000" alt="Photo 1 of 10" decoding="async" ` +
+		`sizes="(min-width: 640px) 300px, 100vw" data-sizes="(min-width: 640px) 300px, 180px" width="3000" height="2000" alt="Photo 1 of 10" decoding="async" ` +
 		`loading="eager" fetchpriority="high"></a>` +
 		`<button type="button" class="heart" data-photo="` + id1 + `" aria-pressed="false" aria-label="Favorite photo 1" hidden></button></li>`
 	mustContain(t, body, first)
 	mustNotContain(t, body, `data-visitor`, `aria-pressed="true"`)
 	mustContain(t, body, `<main data-slug="abcdefghjkmn">`, "Ana Reyes will see which photos you picked.")
 
-	// Tiles appear in order, priority hints on the first two, eager through the 8th.
+	// Tiles appear in order, priority hints on the first two, eager through the
+	// 8th. Eager tiles assume the phone reel below 640px, so the first photos
+	// aren't fetched at grid size and then again at full width; lazy tiles
+	// start from the grid sizes.
 	tiles := strings.Split(body, "<li style=")[1:]
 	if len(tiles) != 10 {
 		t.Fatalf("tiles = %d, want 10", len(tiles))
@@ -208,9 +211,12 @@ func TestOpenGallery(t *testing.T) {
 		if got := strings.Contains(tile, `fetchpriority="high"`); got != (n <= 2) {
 			t.Errorf("tile %d fetchpriority = %v", n, got)
 		}
-		wantLoading := `loading="eager"`
+		wantLoading, wantSizes := `loading="eager"`, `sizes="(min-width: 640px) 300px, 100vw"`
 		if n > 8 {
-			wantLoading = `loading="lazy"`
+			wantLoading, wantSizes = `loading="lazy"`, `sizes="(min-width: 640px) 300px, 180px"`
+		}
+		if !strings.Contains(tile, wantSizes+` data-sizes="(min-width: 640px) 300px, 180px"`) {
+			t.Errorf("tile %d: want %s in %s", n, wantSizes, tile)
 		}
 		if !strings.Contains(tile, wantLoading) {
 			t.Errorf("tile %d: want %s in %s", n, wantLoading, tile)
@@ -236,8 +242,8 @@ func TestOnePhotoAndNoOwner(t *testing.T) {
 func TestExtremeRatios(t *testing.T) {
 	_, body := get(t, &fakeGalleries{view: openView("Wide", photo(1, 6000, 600), photo(2, 600, 6000))})
 	mustContain(t, body,
-		`<li style="--r:10.0000">`, `sizes="(min-width: 640px) 2000px, 1200px" data-sizes="(min-width: 640px) 2000px, 1200px"`,
-		`<li style="--r:0.1000">`, `sizes="(min-width: 640px) 20px, 12px" data-sizes="(min-width: 640px) 20px, 12px"`,
+		`<li style="--r:10.0000">`, `sizes="(min-width: 640px) 2000px, 100vw" data-sizes="(min-width: 640px) 2000px, 1200px"`,
+		`<li style="--r:0.1000">`, `sizes="(min-width: 640px) 20px, 100vw" data-sizes="(min-width: 640px) 20px, 12px"`,
 	)
 }
 
