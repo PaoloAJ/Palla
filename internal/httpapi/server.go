@@ -93,12 +93,15 @@ func New(d Deps) http.Handler {
 		dl := engine.Group("/dl", optionalUser(d.Sessions))
 		dl.GET("/photo/:photoId", d.downloadPhoto)
 		dl.GET("/gallery/:file", d.downloadGallery)
+		// A HEAD would fetch from Drive for nothing.
+		dl.HEAD("/photo/:photoId", d.dlHead)
+		dl.HEAD("/gallery/:file", d.dlHead)
 	}
 
 	engine.NoMethod(func(c *gin.Context) {
 		abortJSON(c, http.StatusMethodNotAllowed, "method_not_allowed")
 	})
-	engine.NoRoute(spa(d.Web))
+	engine.NoRoute(spa(d.Web, d.Client))
 	return engine
 }
 

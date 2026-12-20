@@ -126,8 +126,7 @@ func (d Deps) createGallery(c *gin.Context) {
 	var req struct {
 		Title string `json:"title"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		abortJSON(c, http.StatusBadRequest, "invalid_request")
+	if !bindJSON(c, &req, maxJSONBody) {
 		return
 	}
 	g, err := d.Galleries.Create(c.Request.Context(), currentUser(c), req.Title)
@@ -167,8 +166,7 @@ func (d Deps) patchGallery(c *gin.Context) {
 		return
 	}
 	var patch gallery.SettingsPatch
-	if err := decodeStrict(c.Request.Body, &patch); err != nil {
-		abortJSON(c, http.StatusBadRequest, "invalid_request")
+	if !bindJSON(c, &patch, maxJSONBody) {
 		return
 	}
 	g, err := d.Galleries.UpdateSettings(c.Request.Context(), currentUser(c), id, patch)
@@ -237,8 +235,7 @@ func (d Deps) registerPhoto(c *gin.Context) {
 		Height   int32   `json:"height"`
 		TakenAt  *string `json:"takenAt"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		abortJSON(c, http.StatusBadRequest, "invalid_request")
+	if !bindJSON(c, &req, maxJSONBody) {
 		return
 	}
 	in := gallery.PhotoInput{Filename: req.Filename, Mime: req.Mime, Bytes: req.Bytes, Width: req.Width, Height: req.Height}
@@ -284,7 +281,10 @@ func (d Deps) completePhoto(c *gin.Context) {
 	var req struct {
 		DriveFileID string `json:"driveFileId"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil || req.DriveFileID == "" {
+	if !bindJSON(c, &req, maxJSONBody) {
+		return
+	}
+	if req.DriveFileID == "" {
 		abortJSON(c, http.StatusBadRequest, "invalid_request")
 		return
 	}

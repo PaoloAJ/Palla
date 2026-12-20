@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -12,9 +11,6 @@ import (
 
 	"palla/internal/gallery"
 )
-
-// maxVisitorBody caps the join body; an email is at most 254 bytes.
-const maxVisitorBody = 4 << 10
 
 // visitorFunc returns the visitor this request joined a gallery as: a valid
 // signed cookie for that gallery whose row still exists. A cookie for another
@@ -63,11 +59,8 @@ func (d Deps) joinGallery(c *gin.Context) {
 	var req struct {
 		Email string `json:"email"`
 	}
-	// A malformed or oversized body leaves the email empty, which Join refuses
-	// after the gallery checks.
-	body := http.MaxBytesReader(c.Writer, c.Request.Body, maxVisitorBody)
-	if err := json.NewDecoder(body).Decode(&req); err != nil {
-		req.Email = ""
+	if !bindJSON(c, &req, maxJSONBody) {
+		return
 	}
 	ctx := c.Request.Context()
 	g, v, err := d.Galleries.Join(ctx, c.Param("slug"), req.Email, time.Now(), d.viewerGate(c))

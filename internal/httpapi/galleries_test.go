@@ -90,7 +90,16 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
+// do sends a request; a request with a body is JSON unless hdr says otherwise.
 func (e *env) do(c *http.Cookie, method, path string, body []byte, hdr ...string) *httptest.ResponseRecorder {
+	if len(body) > 0 {
+		hdr = append([]string{"Content-Type", "application/json"}, hdr...)
+	}
+	return e.doRaw(c, method, path, body, hdr...)
+}
+
+// doRaw sends a request with exactly the headers given.
+func (e *env) doRaw(c *http.Cookie, method, path string, body []byte, hdr ...string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	if c != nil {
 		req.AddCookie(c)
@@ -336,6 +345,7 @@ func TestForeignIDsAre404(t *testing.T) {
 
 func TestErrorCodes(t *testing.T) {
 	e := newEnv(t)
+	logs := quietLogs(t)
 	for _, r := range []struct{ method, path string }{
 		{"GET", "/api/galleries"}, {"POST", "/api/galleries"}, {"GET", "/api/galleries/x"},
 		{"POST", "/api/galleries/x/photos"}, {"PUT", "/api/photos/x/sizes/s"},
@@ -382,6 +392,9 @@ func TestErrorCodes(t *testing.T) {
 	e.drive.StartErr = http.ErrHandlerTimeout
 	e.drive.Mu.Unlock()
 	e.expect(t, e.do(e.owner, "POST", "/api/galleries/"+g.ID+"/photos", []byte(registerBody)), http.StatusBadGateway, "google_unavailable")
+	if !strings.Contains(logs.String(), "Handler timeout") {
+		t.Errorf("an unexpected Drive error was not logged: %q", logs)
+	}
 }
 
 func TestDevRouteGone(t *testing.T) {

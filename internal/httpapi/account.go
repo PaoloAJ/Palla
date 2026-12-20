@@ -19,9 +19,7 @@ func (d Deps) deleteAccount(c *gin.Context) {
 	var req struct {
 		Confirm string `json:"confirm"`
 	}
-	body := http.MaxBytesReader(c.Writer, c.Request.Body, maxConfirmBody)
-	if err := decodeStrict(body, &req); err != nil {
-		abortJSON(c, http.StatusBadRequest, "invalid_request")
+	if !bindJSON(c, &req, maxConfirmBody) {
 		return
 	}
 	uid := currentUser(c)

@@ -115,6 +115,13 @@ func (z *zipResponse) Write(b []byte) (int, error) {
 	return z.w.Write(b)
 }
 
+// dlHead answers HEAD on a download path with a page; only GET downloads.
+func (d Deps) dlHead(c *gin.Context) {
+	c.Header("Allow", http.MethodGet)
+	d.Client.Message(c.Writer, c.Request, http.StatusMethodNotAllowed, "", "Method not allowed", "Open this link in your browser to download.")
+	c.Abort()
+}
+
 func (d Deps) photoGone(w http.ResponseWriter, r *http.Request) {
 	d.Client.Message(w, r, http.StatusNotFound, "", "Photo not found", photoGone)
 }
