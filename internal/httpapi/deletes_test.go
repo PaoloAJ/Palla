@@ -152,6 +152,9 @@ func TestDeleteAccountNeedsConfirm(t *testing.T) {
 		"other email":   `{"confirm":"other@example.com"}`,
 		"not a string":  `{"confirm":1}`,
 		"not JSON":      `confirm=owner@example.com`,
+		"unknown key":   `{"confirm":"owner@example.com","everything":true}`,
+		"trailing data": `{"confirm":"owner@example.com"} x`,
+		"null body":     `null`,
 	} {
 		rec := e.do(e.owner, "DELETE", "/api/me", []byte(body))
 		if rec.Code != http.StatusBadRequest || rec.Body.String() != `{"error":"invalid_request"}` {

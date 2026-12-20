@@ -473,9 +473,24 @@ func TestPatchGallerySettings(t *testing.T) {
 		"short password": `{"password":"abc"}`,
 		"bad cover":      `{"coverPhotoId":"` + uuid.NewString() + `"}`,
 		"cover not uuid": `{"coverPhotoId":"x"}`,
+		"unknown key":    `{"pasword":"x"}`,
+		"trailing data":  `{"password":"secret1"} x`,
+		"second object":  `{"password":"secret1"}{"downloads":false}`,
+		"null body":      `null`,
+		"array body":     `[]`,
 	} {
-		e.expect(t, e.do(e.owner, "PATCH", path, []byte(body)), http.StatusBadRequest, "invalid_request")
-		_ = name
+		rec := e.do(e.owner, "PATCH", path, []byte(body))
+		if rec.Code != http.StatusBadRequest || rec.Body.String() != `{"error":"invalid_request"}` {
+			t.Errorf("%s: got %d %s, want 400 invalid_request", name, rec.Code, rec.Body)
+		}
+	}
+	// A refused body changes nothing.
+	rec = e.do(e.owner, "GET", path, nil)
+	e.expect(t, rec, http.StatusOK, "")
+	for _, want := range []string{`"hasPassword":false`, `"downloads":true`, `"coverPhotoId":"` + photoID + `"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("after refused patches, detail %s lacks %s", rec.Body, want)
+		}
 	}
 	e.expect(t, e.do(e.other, "PATCH", path, []byte(`{"downloads":false}`)), http.StatusNotFound, "not_found")
 }

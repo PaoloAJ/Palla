@@ -167,7 +167,7 @@ func (d Deps) patchGallery(c *gin.Context) {
 		return
 	}
 	var patch gallery.SettingsPatch
-	if err := c.ShouldBindJSON(&patch); err != nil {
+	if err := decodeStrict(c.Request.Body, &patch); err != nil {
 		abortJSON(c, http.StatusBadRequest, "invalid_request")
 		return
 	}

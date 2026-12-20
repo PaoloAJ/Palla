@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -21,7 +20,7 @@ func (d Deps) deleteAccount(c *gin.Context) {
 		Confirm string `json:"confirm"`
 	}
 	body := http.MaxBytesReader(c.Writer, c.Request.Body, maxConfirmBody)
-	if err := json.NewDecoder(body).Decode(&req); err != nil {
+	if err := decodeStrict(body, &req); err != nil {
 		abortJSON(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
