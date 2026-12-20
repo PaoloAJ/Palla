@@ -34,7 +34,11 @@ type Tokens struct {
 	Now   func() time.Time
 	// RevokeURL is Google's token revocation endpoint; empty means production.
 	RevokeURL string
+	// RevokeTimeout bounds the revoke call; zero means defaultRevokeTimeout.
+	RevokeTimeout time.Duration
 }
+
+const defaultRevokeTimeout = 10 * time.Second
 
 const defaultRevokeURL = "https://oauth2.googleapis.com/revoke"
 
@@ -108,6 +112,12 @@ func (t *Tokens) Revoke(ctx context.Context, userID uuid.UUID) error {
 	if err != nil {
 		return fmt.Errorf("decrypt refresh token: %w", err)
 	}
+	timeout := t.RevokeTimeout
+	if timeout == 0 {
+		timeout = defaultRevokeTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	endpoint := t.RevokeURL
 	if endpoint == "" {
 		endpoint = defaultRevokeURL

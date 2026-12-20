@@ -14,8 +14,10 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 
+	"palla/internal/account"
 	"palla/internal/db"
 	"palla/internal/db/testdb"
+	"palla/internal/media"
 	"palla/internal/secret"
 )
 
@@ -262,5 +264,38 @@ func TestRevokeServerErrorReturnsError(t *testing.T) {
 	f.revokeServer(t, 400, `{"error":"invalid_request"}`, nil)
 	if err := f.tokens.Revoke(context.Background(), f.userID); err == nil {
 		t.Fatal("other 400 should be an error")
+	}
+}
+
+func TestRevokeTimesOut(t *testing.T) {
+	f := newTokenFixture(t, 200, `{}`)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	f.tokens.RevokeURL = srv.URL
+	f.tokens.RevokeTimeout = 50 * time.Millisecond
+
+	start := time.Now()
+	err := f.tokens.Revoke(context.Background(), f.userID)
+	if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
+		t.Errorf("Revoke took %v", elapsed)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want one wrapping DeadlineExceeded", err)
+	}
+
+	// Account delete goes ahead when the revoke call times out.
+	svc := &account.Service{Q: f.q, Revoker: f.tokens, Media: &media.Store{Dir: t.TempDir()}}
+	if err := svc.Delete(context.Background(), f.userID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := f.q.GetUser(context.Background(), f.userID); err == nil {
+		t.Error("user still exists")
 	}
 }

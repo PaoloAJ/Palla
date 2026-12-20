@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"palla/internal/db"
+	"palla/internal/db/testdb"
 	"palla/internal/gallery"
 	"palla/internal/secret"
 )
@@ -148,5 +151,136 @@ func TestGetIncludesMissingPhotos(t *testing.T) {
 	_, photos, err := f.svc.Get(ctx, f.owner.ID, g.ID)
 	if err != nil || len(photos) != 1 || photos[0].Status != "missing" {
 		t.Fatalf("photos = %+v, %v", photos, err)
+	}
+}
+
+// hookDB runs before just ahead of the gallery settings write, so a test can
+// act between UpdateSettings' read and its write.
+type hookDB struct {
+	db.DBTX
+	before func()
+}
+
+func (h *hookDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if strings.Contains(sql, "UPDATE galleries") && h.before != nil {
+		h.before()
+	}
+	return h.DBTX.QueryRow(ctx, sql, args...)
+}
+
+func TestConcurrentSettingsKeepBothChanges(t *testing.T) {
+	ctx := context.Background()
+	pool, err := db.Open(ctx, testdb.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	q := db.New(pool)
+	u, err := q.UpsertUser(ctx, db.UpsertUserParams{GoogleSub: "conc-" + uuid.NewString(), Email: "c@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM galleries WHERE owner_id = $1", u.ID)
+		_, _ = pool.Exec(context.Background(), "DELETE FROM users WHERE id = $1", u.ID)
+	})
+	g, err := q.CreateGallery(ctx, db.CreateGalleryParams{OwnerID: u.ID, Slug: uuid.NewString()[:12], Title: "G", DriveFolderID: "f"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Both updates have read the gallery before either writes.
+	var arrived sync.WaitGroup
+	arrived.Add(2)
+	release := make(chan struct{})
+	go func() { arrived.Wait(); close(release) }()
+	hooked := db.New(&hookDB{DBTX: pool, before: func() {
+		arrived.Done()
+		select {
+		case <-release:
+		case <-time.After(5 * time.Second):
+		}
+	}})
+	svc := &gallery.Service{Q: hooked}
+
+	off := false
+	errs := make(chan error, 2)
+	go func() {
+		_, err := svc.UpdateSettings(ctx, u.ID, g.ID, gallery.SettingsPatch{Password: str("secret1")})
+		errs <- err
+	}()
+	go func() {
+		_, err := svc.UpdateSettings(ctx, u.ID, g.ID, gallery.SettingsPatch{Downloads: gallery.Optional[bool]{Set: true, Value: &off}})
+		errs <- err
+	}()
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := q.GetGallery(ctx, db.GetGalleryParams{ID: g.ID, OwnerID: u.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PasswordHash == nil || got.Downloads {
+		t.Fatalf("password set = %v, downloads = %v; want both changes kept", got.PasswordHash != nil, got.Downloads)
+	}
+}
+
+func TestUpdateSettingsUnsetFieldsUntouched(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	ctx := context.Background()
+	g := newGallery(t, f)
+	exp := time.Now().Add(48 * time.Hour).UTC().Truncate(time.Second)
+	f.svc.Q = db.New(&hookDB{DBTX: f.tx, before: func() {
+		if _, err := f.tx.Exec(ctx, "UPDATE galleries SET expires_at = $1 WHERE id = $2", exp, g.ID); err != nil {
+			t.Error(err)
+		}
+	}})
+	off := false
+	got, err := f.svc.UpdateSettings(ctx, f.owner.ID, g.ID, gallery.SettingsPatch{Downloads: gallery.Optional[bool]{Set: true, Value: &off}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Downloads || got.ExpiresAt == nil || !got.ExpiresAt.Equal(exp) {
+		t.Fatalf("downloads = %v, expires = %v; want false and %v", got.Downloads, got.ExpiresAt, exp)
+	}
+}
+
+func TestSettingsCoverDeletedMidUpdate(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	ctx := context.Background()
+	g := newGallery(t, f)
+	p := mkPhoto(t, f, g.ID, true)
+	if _, err := f.tx.Exec(ctx, "SAVEPOINT before_update"); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Q = db.New(&hookDB{DBTX: f.tx, before: func() {
+		// The cover passed validation; now another request deletes it.
+		if _, err := f.tx.Exec(ctx, "DELETE FROM photos WHERE id = $1", p.ID); err != nil {
+			t.Error(err)
+		}
+	}})
+	off := false
+	_, err := f.svc.UpdateSettings(ctx, f.owner.ID, g.ID, gallery.SettingsPatch{
+		Downloads:    gallery.Optional[bool]{Set: true, Value: &off},
+		CoverPhotoID: gallery.Optional[uuid.UUID]{Set: true, Value: &p.ID},
+	})
+	if !errors.Is(err, gallery.ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid", err)
+	}
+	// The failed statement aborted the transaction; step back to before it.
+	if _, err := f.tx.Exec(ctx, "ROLLBACK TO SAVEPOINT before_update"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.q.GetGallery(ctx, db.GetGalleryParams{ID: g.ID, OwnerID: f.owner.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Downloads || got.CoverPhotoID != nil {
+		t.Fatalf("downloads = %v, cover = %v; want settings unchanged", got.Downloads, got.CoverPhotoID)
 	}
 }

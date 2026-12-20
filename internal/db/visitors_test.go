@@ -274,11 +274,11 @@ func TestUpdateGallerySettingsScopedToOwner(t *testing.T) {
 	other := newUser(t, q, "s1other")
 	g := newGallery(t, q, u.ID, "s1")
 	hash := "h"
-	_, err := q.UpdateGallerySettings(ctx, db.UpdateGallerySettingsParams{ID: g.ID, OwnerID: other.ID, PasswordHash: &hash, Downloads: false})
+	_, err := q.UpdateGallerySettings(ctx, db.UpdateGallerySettingsParams{ID: g.ID, OwnerID: other.ID, SetPassword: true, PasswordHash: &hash, SetDownloads: true, Downloads: false})
 	if !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("err = %v, want ErrNoRows", err)
 	}
-	got, err := q.UpdateGallerySettings(ctx, db.UpdateGallerySettingsParams{ID: g.ID, OwnerID: u.ID, PasswordHash: &hash, Downloads: false})
+	got, err := q.UpdateGallerySettings(ctx, db.UpdateGallerySettingsParams{ID: g.ID, OwnerID: u.ID, SetPassword: true, PasswordHash: &hash, SetDownloads: true, Downloads: false})
 	if err != nil || got.PasswordHash == nil || *got.PasswordHash != "h" || got.Downloads {
 		t.Errorf("got = %+v, %v", got, err)
 	}

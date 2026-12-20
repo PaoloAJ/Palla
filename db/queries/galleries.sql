@@ -32,8 +32,11 @@ WHERE g.slug = $1;
 
 -- name: UpdateGallerySettings :one
 UPDATE galleries
-SET password_hash = $3, downloads = $4, expires_at = $5, cover_photo_id = $6
-WHERE id = $1 AND owner_id = $2
+SET password_hash  = CASE WHEN sqlc.arg(set_password)::bool THEN sqlc.narg(password_hash) ELSE password_hash END,
+    downloads      = CASE WHEN sqlc.arg(set_downloads)::bool THEN sqlc.arg(downloads)::bool ELSE downloads END,
+    expires_at     = CASE WHEN sqlc.arg(set_expires_at)::bool THEN sqlc.narg(expires_at) ELSE expires_at END,
+    cover_photo_id = CASE WHEN sqlc.arg(set_cover)::bool THEN sqlc.narg(cover_photo_id) ELSE cover_photo_id END
+WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id)
 RETURNING *;
 
 -- name: DeleteGallery :execrows

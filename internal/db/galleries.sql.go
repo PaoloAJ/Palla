@@ -216,28 +216,39 @@ func (q *Queries) ListGalleryIDsByOwner(ctx context.Context, ownerID uuid.UUID) 
 
 const updateGallerySettings = `-- name: UpdateGallerySettings :one
 UPDATE galleries
-SET password_hash = $3, downloads = $4, expires_at = $5, cover_photo_id = $6
-WHERE id = $1 AND owner_id = $2
+SET password_hash  = CASE WHEN $1::bool THEN $2 ELSE password_hash END,
+    downloads      = CASE WHEN $3::bool THEN $4::bool ELSE downloads END,
+    expires_at     = CASE WHEN $5::bool THEN $6 ELSE expires_at END,
+    cover_photo_id = CASE WHEN $7::bool THEN $8 ELSE cover_photo_id END
+WHERE id = $9 AND owner_id = $10
 RETURNING id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at
 `
 
 type UpdateGallerySettingsParams struct {
+	SetPassword  bool
+	PasswordHash *string
+	SetDownloads bool
+	Downloads    bool
+	SetExpiresAt bool
+	ExpiresAt    *time.Time
+	SetCover     bool
+	CoverPhotoID *uuid.UUID
 	ID           uuid.UUID
 	OwnerID      uuid.UUID
-	PasswordHash *string
-	Downloads    bool
-	ExpiresAt    *time.Time
-	CoverPhotoID *uuid.UUID
 }
 
 func (q *Queries) UpdateGallerySettings(ctx context.Context, arg UpdateGallerySettingsParams) (Gallery, error) {
 	row := q.db.QueryRow(ctx, updateGallerySettings,
+		arg.SetPassword,
+		arg.PasswordHash,
+		arg.SetDownloads,
+		arg.Downloads,
+		arg.SetExpiresAt,
+		arg.ExpiresAt,
+		arg.SetCover,
+		arg.CoverPhotoID,
 		arg.ID,
 		arg.OwnerID,
-		arg.PasswordHash,
-		arg.Downloads,
-		arg.ExpiresAt,
-		arg.CoverPhotoID,
 	)
 	var i Gallery
 	err := row.Scan(
