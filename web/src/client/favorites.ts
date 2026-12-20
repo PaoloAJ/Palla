@@ -59,25 +59,30 @@ export function initFavorites(root: Document, fetchImpl: typeof fetch = (...a) =
     }
   }
 
+  // The page renders the invalid-email copy; anything else that goes wrong
+  // isn't the visitor's typing.
+  const invalidEmail = error.textContent
+  function showError(text: string | null) {
+    error.textContent = text
+    error.hidden = false
+  }
+
   async function join(email: string) {
-    let r: Response
+    let body: { favorites?: string[] } | null
     try {
-      r = await fetchImpl(`${base}/visitor`, {
+      const r = await fetchImpl(`${base}/visitor`, {
         method: 'POST',
         headers: JSON_HEADERS,
         credentials: 'same-origin',
         body: JSON.stringify({ email }),
       })
+      if (r.status === 400) return showError(invalidEmail)
+      if (!r.ok) throw r
+      body = await r.json()
     } catch {
-      error.hidden = false
-      return
+      return showError("Couldn't save. Reload the page and try again.")
     }
-    if (!r.ok) {
-      error.hidden = false
-      return
-    }
-    const body = (await r.json()) as { favorites?: string[] }
-    const mine = new Set(body.favorites ?? [])
+    const mine = new Set(body?.favorites ?? [])
     visitor = true
     for (const h of hearts) setPressed(h, mine.has(h.dataset.photo as string))
     refreshCount()

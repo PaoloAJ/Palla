@@ -259,6 +259,14 @@
   color: var(--ink);
 }
 
+/* A missing photo has no image, so its filename names it; long names without
+   spaces still wrap inside narrow tiles. */
+.photo-name {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .settings h2 {
   margin: 0 0 8px;
   font-size: 1rem;
@@ -318,6 +326,11 @@
 
 .settings .muted {
   color: var(--ink-2);
+}
+
+.settings .field-hint {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
 }
 
 .settings .danger {

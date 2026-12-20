@@ -116,7 +116,7 @@ func (z *zipResponse) Write(b []byte) (int, error) {
 }
 
 func (d Deps) photoGone(w http.ResponseWriter, r *http.Request) {
-	d.Client.Message(w, r, http.StatusNotFound, "Photo not found", photoGone)
+	d.Client.Message(w, r, http.StatusNotFound, "", "Photo not found", photoGone)
 }
 
 // refuseDownload answers a download the service refused with the page for
@@ -131,9 +131,9 @@ func (d Deps) refuseDownload(c *gin.Context, g db.Gallery, err error, notFound f
 	case errors.Is(err, gallery.ErrExpired):
 		d.Client.Expired(w, r, g.Title)
 	case errors.Is(err, gallery.ErrDownloadsOff):
-		d.Client.Message(w, r, http.StatusForbidden, g.Title, downloadsOff)
+		d.Client.Message(w, r, http.StatusForbidden, g.Slug, g.Title, downloadsOff)
 	case errors.Is(err, google.ErrReconnect):
-		d.Client.Message(w, r, http.StatusServiceUnavailable, g.Title, downloadsPaused)
+		d.Client.Message(w, r, http.StatusServiceUnavailable, g.Slug, g.Title, downloadsPaused)
 	case r.Context().Err() != nil:
 		// The client went away; there is no one to answer.
 	default:

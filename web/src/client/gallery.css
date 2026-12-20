@@ -39,6 +39,15 @@ body {
   max-width: 32rem;
 }
 
+.notice a {
+  color: var(--plum);
+  text-decoration: none;
+}
+
+.notice a:hover {
+  text-decoration: underline;
+}
+
 .unlock {
   display: flex;
   flex-wrap: wrap;

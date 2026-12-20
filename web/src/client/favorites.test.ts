@@ -135,6 +135,42 @@ test('shows the invalid email message on 400', async () => {
   expect(heart('p1').getAttribute('aria-pressed')).toBe('false')
 })
 
+const COULDNT_SAVE = "Couldn't save. Reload the page and try again."
+
+for (const [name, reply] of [
+  ['a server error', () => res(500, { error: 'internal' })],
+  ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ['a 200 without JSON', () => Promise.resolve(new Response('<html>', { status: 200 }))],
+] as const) {
+  test(`says the save failed on ${name}`, async () => {
+    page(false)
+    const fetchImpl = vi.fn(reply)
+    initFavorites(document, fetchImpl as unknown as typeof fetch)
+    heart('p1').click()
+    submit('ana@example.com')
+    await flush()
+    const error = dialog().querySelector<HTMLElement>('.join-error')!
+    expect(error.hidden).toBe(false)
+    expect(error.textContent).toBe(COULDNT_SAVE)
+    expect(dialog().hasAttribute('open')).toBe(true)
+    expect(heart('p1').getAttribute('aria-pressed')).toBe('false')
+  })
+}
+
+test('a 400 after a failure shows the email message again', async () => {
+  page(false)
+  const fetchImpl = vi.fn().mockReturnValueOnce(res(503)).mockReturnValueOnce(res(400, { error: 'invalid_request' }))
+  initFavorites(document, fetchImpl as unknown as typeof fetch)
+  heart('p1').click()
+  const error = dialog().querySelector<HTMLElement>('.join-error')!
+  submit('ana@example.com')
+  await flush()
+  expect(error.textContent).toBe(COULDNT_SAVE)
+  submit('nope')
+  await flush()
+  expect(error.textContent).toBe('Enter a valid email address.')
+})
+
 test('cancel closes the dialog without a request', () => {
   page(false)
   const fetchImpl = vi.fn()

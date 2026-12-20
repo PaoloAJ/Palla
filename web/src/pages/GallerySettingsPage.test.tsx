@@ -48,6 +48,8 @@ describe('GallerySettingsPage', () => {
     const f = stub(base, { hasPassword: true })
     await renderPage()
     expect(screen.getByText('No password.')).toBeInTheDocument()
+    expect(screen.getByLabelText('New password')).toHaveAccessibleDescription('4 to 128 characters.')
+    expect(screen.getByText('4 to 128 characters.')).toHaveClass('muted')
     fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'secret1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Set password' }))
     expect(await screen.findByText('This gallery has a password.')).toBeInTheDocument()

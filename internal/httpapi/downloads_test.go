@@ -230,11 +230,24 @@ func TestDownloadRefusals(t *testing.T) {
 	photo := "/dl/photo/" + photos[0]
 	zipURL := "/dl/gallery/" + slug + ".zip"
 
+	backLink := `<a href="/g/` + slug + `">Back to the gallery</a>`
+	noBackLink := func(p string, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		if strings.Contains(rec.Body.String(), "Back to the gallery") {
+			t.Errorf("%s: page links back to a gallery\n%s", p, rec.Body)
+		}
+	}
+
 	// Unknown and malformed links.
-	expectPage(t, e.do(nil, "GET", "/dl/photo/nope", nil), http.StatusNotFound, photoGone)
-	expectPage(t, e.do(nil, "GET", "/dl/photo/00000000-0000-0000-0000-000000000001", nil), http.StatusNotFound, photoGone)
+	for _, p := range []string{"/dl/photo/nope", "/dl/photo/00000000-0000-0000-0000-000000000001"} {
+		rec := e.do(nil, "GET", p, nil)
+		expectPage(t, rec, http.StatusNotFound, photoGone)
+		noBackLink(p, rec)
+	}
 	for _, p := range []string{"/dl/gallery/" + slug, "/dl/gallery/nope.zip", "/dl/gallery/ZZZZZZZZZZZZ.zip", "/dl/gallery/.zip"} {
-		expectPage(t, e.do(nil, "GET", p, nil), http.StatusNotFound, noGallery)
+		rec := e.do(nil, "GET", p, nil)
+		expectPage(t, rec, http.StatusNotFound, noGallery)
+		noBackLink(p, rec)
 	}
 
 	// A photo whose original is gone from Drive.
@@ -248,7 +261,7 @@ func TestDownloadRefusals(t *testing.T) {
 	e.setGallery(t, gid, "downloads = false")
 	for _, p := range []string{photo, zipURL} {
 		rec := e.do(nil, "GET", p, nil)
-		expectPage(t, rec, http.StatusForbidden, downloadsOff, "<h1>Wedding</h1>")
+		expectPage(t, rec, http.StatusForbidden, downloadsOff, "<h1>Wedding</h1>", backLink)
 		if cd := rec.Header().Get("Content-Disposition"); cd != "" {
 			t.Errorf("%s: Content-Disposition = %q on a refusal", p, cd)
 		}
@@ -258,7 +271,7 @@ func TestDownloadRefusals(t *testing.T) {
 	e.tokens.Err = google.ErrReconnect
 	for _, p := range []string{photo, zipURL} {
 		rec := e.do(nil, "GET", p, nil)
-		expectPage(t, rec, http.StatusServiceUnavailable, paused)
+		expectPage(t, rec, http.StatusServiceUnavailable, paused, backLink)
 		if cd := rec.Header().Get("Content-Disposition"); cd != "" {
 			t.Errorf("%s: Content-Disposition = %q on a refusal", p, cd)
 		}

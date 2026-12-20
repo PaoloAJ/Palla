@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, errorCode } from '../api/client'
 import type { SettingsPatch } from '../api/client'
@@ -30,6 +30,7 @@ export default function GallerySettingsPage() {
   const [loadFailed, setLoadFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [password, setPassword] = useState('')
+  const passwordHint = useId()
   // What the date field shows while typing; null means follow the saved expiry.
   const [dateDraft, setDateDraft] = useState<string | null>(null)
   const latest = useRef(0)
@@ -113,6 +114,7 @@ export default function GallerySettingsPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="off"
+                    aria-describedby={passwordHint}
                   />
                 </label>
                 <button type="button" className="text-button" onClick={setPasswordClicked}>
@@ -122,6 +124,9 @@ export default function GallerySettingsPage() {
                   Remove password
                 </button>
               </div>
+              <p id={passwordHint} className="muted field-hint">
+                4 to 128 characters.
+              </p>
             </section>
 
             <section className="settings-section">

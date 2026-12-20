@@ -242,7 +242,12 @@ export default function GalleryPage() {
               />
             )}
             <div className="photo-meta">
-              {p.status === 'missing' && <span className="photo-missing">Missing from Drive</span>}
+              {p.status === 'missing' && (
+                <>
+                  <span className="photo-name">{p.filename}</span>
+                  <span className="photo-missing">Missing from Drive</span>
+                </>
+              )}
               <button
                 type="button"
                 className="text-button"

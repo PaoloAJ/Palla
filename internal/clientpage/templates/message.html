@@ -6,5 +6,8 @@
 </header>
 <main class="notice">
 <p>{{.Error}}</p>
+{{- if .Slug}}
+<p><a href="/g/{{.Slug}}">Back to the gallery</a></p>
+{{- end}}
 </main>
 {{- end}}

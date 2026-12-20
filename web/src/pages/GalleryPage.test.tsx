@@ -408,6 +408,10 @@ describe('gallery page links, deletes and missing photos', () => {
     const note = screen.getByText('Missing from Drive')
     const tile = note.closest('li')!
     expect(tile.querySelector('img')).toBeNull()
+    // With no image to show, the filename says which photo is gone.
+    expect(within(tile).getByText('gone.jpg')).toBeVisible()
+    expect(within(tile).getByText('gone.jpg').closest('.photo-meta')).not.toBeNull()
+    expect(screen.queryByText('a.jpg')).toBeNull()
     expect(screen.getAllByText('Missing from Drive')).toHaveLength(1)
     fireEvent.click(within(tile).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(screen.queryByText('Missing from Drive')).not.toBeInTheDocument())

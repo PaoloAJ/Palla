@@ -319,14 +319,22 @@ func TestRefusalPages(t *testing.T) {
 	p.NotFound(rec, httptest.NewRequest("POST", "/g/abcdefghjkmn/unlock", nil))
 	checkCommon(t, rec, http.StatusNotFound, "no-store")
 	mustContain(t, rec.Body.String(), "<h1>Gallery not found</h1>")
+	mustNotContain(t, rec.Body.String(), "Back to the gallery")
 }
 
 func TestMessagePage(t *testing.T) {
 	p := newPages(t, &fakeGalleries{}, built)
 	rec := httptest.NewRecorder()
-	p.Message(rec, httptest.NewRequest("GET", "/dl/photo/x", nil), http.StatusForbidden, "Ana & Ben", "Downloads are turned off for this gallery.")
+	p.Message(rec, httptest.NewRequest("GET", "/dl/photo/x", nil), http.StatusForbidden, "abcdefghjkmn", "Ana & Ben", "Downloads are turned off for this gallery.")
 	checkCommon(t, rec, http.StatusForbidden, "no-store")
-	mustContain(t, rec.Body.String(), "<title>Ana &amp; Ben</title>", "<h1>Ana &amp; Ben</h1>", "<p>Downloads are turned off for this gallery.</p>")
+	mustContain(t, rec.Body.String(), "<title>Ana &amp; Ben</title>", "<h1>Ana &amp; Ben</h1>", "<p>Downloads are turned off for this gallery.</p>",
+		`<a href="/g/abcdefghjkmn">Back to the gallery</a>`)
+
+	// A refusal that belongs to no known gallery has nowhere to go back to.
+	rec = httptest.NewRecorder()
+	p.Message(rec, httptest.NewRequest("GET", "/dl/photo/x", nil), http.StatusNotFound, "", "Photo not found", "This photo is no longer available.")
+	checkCommon(t, rec, http.StatusNotFound, "no-store")
+	mustNotContain(t, rec.Body.String(), "Back to the gallery", `href="/g/`)
 }
 
 func TestDownloadAllLink(t *testing.T) {

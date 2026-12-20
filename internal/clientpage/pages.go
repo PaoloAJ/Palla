@@ -146,9 +146,10 @@ func (p *Pages) NotFound(w http.ResponseWriter, r *http.Request) {
 }
 
 // Message renders a page with a heading and one sentence, for refusals that
-// have no page of their own.
-func (p *Pages) Message(w http.ResponseWriter, r *http.Request, status int, title, sentence string) {
-	p.render(w, r, "message", status, "no-store", page{Assets: p.assets, Title: title, Error: sentence})
+// have no page of their own. slug, when set, names the gallery the refusal
+// belongs to, and the page links back to it.
+func (p *Pages) Message(w http.ResponseWriter, r *http.Request, status int, slug, title, sentence string) {
+	p.render(w, r, "message", status, "no-store", page{Assets: p.assets, Slug: slug, Title: title, Error: sentence})
 }
 
 // galleryData builds the open gallery page, with the favorites of the visitor
