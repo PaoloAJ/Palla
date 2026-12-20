@@ -269,6 +269,8 @@ func TestDownloadRefusals(t *testing.T) {
 		}
 	}
 	e.setGallery(t, gid, "downloads = true")
+	// Refusals count against the zip limit too; start the rest afresh.
+	e.clock.advance(zipBurst * zipEvery)
 
 	e.tokens.Err = google.ErrReconnect
 	for _, p := range []string{photo, zipURL} {

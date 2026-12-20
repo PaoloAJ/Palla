@@ -94,6 +94,8 @@ func serve() error {
 		Drive:    drive,
 		Media:    store,
 		RootName: cfg.DriveRootName,
+		// At most four Argon2 password checks at once, process-wide.
+		PasswordSlots: make(chan struct{}, 4),
 	}
 
 	webFS, err := fs.Sub(web.Dist, "dist")

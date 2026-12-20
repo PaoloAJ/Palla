@@ -140,7 +140,7 @@ func TestUnlockRateLimit(t *testing.T) {
 
 	// The limit is per IP and gallery.
 	expectPage(t, e.unlock(nil, slug2, "wrong-password"), http.StatusUnauthorized, wrongText)
-	expectPage(t, e.unlock(nil, slug, "wrong-password", "CF-Connecting-IP", "203.0.113.9"), http.StatusUnauthorized, wrongText)
+	expectPage(t, e.unlock(nil, slug, "wrong-password", "RemoteAddr", "203.0.113.9:4000"), http.StatusUnauthorized, wrongText)
 }
 
 // Only wrong passwords count against the limit: a visitor who unlocks again

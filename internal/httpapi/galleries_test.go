@@ -43,6 +43,8 @@ type env struct {
 	store   *media.Store
 	revoker *fakeRevoker
 	login   func(sub string, withRoot bool) *http.Cookie
+	// clock drives the rate limiters.
+	clock *fakeClock
 }
 
 func newEnv(t *testing.T) *env {
@@ -78,7 +80,8 @@ func newEnv(t *testing.T) *env {
 		}
 		return rec.Result().Cookies()[0]
 	}
-	e := &env{drive: drive, tokens: tokens, tx: tx, q: q, store: store, revoker: &fakeRevoker{}, login: login}
+	clock := &fakeClock{t: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)}
+	e := &env{drive: drive, tokens: tokens, tx: tx, q: q, store: store, revoker: &fakeRevoker{}, login: login, clock: clock}
 	e.owner = login("owner", true)
 	e.other = login("other", false)
 	e.ownerID = ownerID
@@ -90,7 +93,9 @@ func newEnv(t *testing.T) *env {
 	}
 	cookies := &auth.GalleryCookies{Key: []byte("0123456789abcdef0123456789abcdef")}
 	accounts := &account.Service{Q: q, Revoker: e.revoker, Media: store}
-	e.h = New(Deps{Q: q, Sessions: s, Galleries: svc, Client: pages, GalleryCookies: cookies, Accounts: accounts, PublicURL: testPublicURL})
+	signIn := &google.SignIn{OAuth: google.NewOAuthConfig("id", "secret", testPublicURL.String())}
+	e.h = New(Deps{Q: q, Sessions: s, SignIn: signIn, Galleries: svc, Client: pages, GalleryCookies: cookies, Accounts: accounts,
+		PublicURL: testPublicURL, limitClock: clock.now})
 	return e
 }
 
@@ -103,7 +108,8 @@ func (e *env) do(c *http.Cookie, method, path string, body []byte, hdr ...string
 }
 
 // doRaw sends a request with the headers given, plus the site's Origin on
-// writes unless hdr sets its own.
+// writes unless hdr sets its own. The pseudo-header "RemoteAddr" sets the
+// address the request comes from.
 func (e *env) doRaw(c *http.Cookie, method, path string, body []byte, hdr ...string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	if c != nil {
@@ -115,6 +121,10 @@ func (e *env) doRaw(c *http.Cookie, method, path string, body []byte, hdr ...str
 		req.Header.Set("Origin", testPublicURL.String())
 	}
 	for i := 0; i+1 < len(hdr); i += 2 {
+		if hdr[i] == "RemoteAddr" {
+			req.RemoteAddr = hdr[i+1]
+			continue
+		}
 		req.Header.Set(hdr[i], hdr[i+1])
 	}
 	rec := httptest.NewRecorder()

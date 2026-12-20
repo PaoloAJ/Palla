@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -55,6 +56,11 @@ type Service struct {
 	Drive    Drive
 	Media    *media.Store
 	RootName string
+	// PasswordSlots bounds how many gallery passwords are checked at once
+	// (Argon2 takes real memory and CPU). nil means no bound.
+	PasswordSlots chan struct{}
+	// PasswordWait is how long a check waits for a slot; zero means 5 s.
+	PasswordWait time.Duration
 }
 
 const maxTitleRunes = 100

@@ -35,6 +35,25 @@ func (d Deps) visitorFunc(c *gin.Context) func(galleryID uuid.UUID) (uuid.UUID, 
 	}
 }
 
+// visitorKey is the favorites rate-limit key: v|<visitorID> when the request
+// carries a validly signed visitor cookie for the gallery behind :slug,
+// otherwise the client's IP key (the handler then refuses the request
+// anyway). The cookie's signature is enough here; the handler checks that
+// the visitor still exists.
+func (d Deps) visitorKey(c *gin.Context) string {
+	r := c.Request
+	if d.GalleryCookies != nil {
+		if slug := c.Param("slug"); gallery.ValidSlug(slug) {
+			if row, err := d.Q.GetGalleryBySlug(r.Context(), slug); err == nil {
+				if id, ok := d.GalleryCookies.VisitorID(r, row.Gallery.ID); ok {
+					return "v|" + id.String()
+				}
+			}
+		}
+	}
+	return ipKey(clientIP(r))
+}
+
 // clientError answers a client JSON endpoint for a gallery the visitor can't
 // use, or anything unexpected.
 func clientError(c *gin.Context, err error) {

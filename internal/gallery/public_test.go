@@ -330,3 +330,77 @@ func TestCheckGalleryPassword(t *testing.T) {
 		t.Errorf("expired: err = %v, want ErrExpired", err)
 	}
 }
+
+// passwordGallery makes a gallery with password pw.
+func passwordGallery(t *testing.T, f *fixture, pw string) db.Gallery {
+	t.Helper()
+	g := newGallery(t, f)
+	if _, err := f.svc.UpdateSettings(context.Background(), f.owner.ID, g.ID, gallery.SettingsPatch{Password: gallery.Optional[string]{Set: true, Value: &pw}}); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func TestPasswordSlots(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	pw := "correct horse"
+	g := passwordGallery(t, f, pw)
+	checks := gallery.CountPasswordChecks(t)
+	slots := make(chan struct{}, 1)
+	f.svc.PasswordSlots = slots
+	f.svc.PasswordWait = 5 * time.Second
+
+	// With the only slot held, a check waits for it.
+	slots <- struct{}{}
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.svc.CheckGalleryPassword(context.Background(), g.Slug, pw, pubNow)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("check finished while the slot was held: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	<-slots
+	if err := <-done; err != nil {
+		t.Fatalf("after the slot freed: %v", err)
+	}
+	if n := checks(); n != 1 {
+		t.Fatalf("checks = %d, want 1", n)
+	}
+	if len(slots) != 0 {
+		t.Fatal("check kept its slot")
+	}
+
+	// A cancelled request gives up without hashing, slot free or not.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := f.svc.CheckGalleryPassword(ctx, g.Slug, pw, pubNow); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled, slot free: err = %v, want context.Canceled", err)
+	}
+	slots <- struct{}{}
+	if _, err := f.svc.CheckGalleryPassword(ctx, g.Slug, pw, pubNow); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled, slot held: err = %v, want context.Canceled", err)
+	}
+
+	// Every slot held past the wait: busy, without hashing.
+	f.svc.PasswordWait = 50 * time.Millisecond
+	start := time.Now()
+	if _, err := f.svc.CheckGalleryPassword(context.Background(), g.Slug, pw, pubNow); !errors.Is(err, gallery.ErrBusy) {
+		t.Errorf("all slots held: err = %v, want ErrBusy", err)
+	}
+	if waited := time.Since(start); waited < 50*time.Millisecond {
+		t.Errorf("gave up after %v, want at least the 50ms wait", waited)
+	}
+	if n := checks(); n != 1 {
+		t.Errorf("checks = %d, want 1 (no hashing when refused)", n)
+	}
+	<-slots
+
+	// No slots configured: unlimited.
+	f.svc.PasswordSlots = nil
+	if _, err := f.svc.CheckGalleryPassword(context.Background(), g.Slug, pw, pubNow); err != nil {
+		t.Errorf("unlimited: %v", err)
+	}
+}
