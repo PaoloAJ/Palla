@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 )
 
 type Config struct {
@@ -18,6 +19,9 @@ type Config struct {
 	DriveRootName      string
 	TokenKey           []byte
 	CookieKey          []byte
+	// WebDev makes client pages load their script and styles from the Vite
+	// dev server instead of the embedded build (make dev-api sets it).
+	WebDev bool
 }
 
 // SecureCookies reports whether cookies should carry the Secure flag.
@@ -74,6 +78,18 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("PUBLIC_URL must be an absolute http(s) URL, got %q", raw))
 		} else {
 			c.PublicURL = u
+		}
+	}
+	if raw := getenv("WEB_DEV"); raw != "" {
+		on, err := strconv.ParseBool(raw)
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("WEB_DEV must be true or false, got %q", raw))
+		case on && c.SecureCookies():
+			// The Vite dev server only runs locally, behind an http PUBLIC_URL.
+			errs = append(errs, errors.New("WEB_DEV is for local development and can't be set with an https PUBLIC_URL"))
+		default:
+			c.WebDev = on
 		}
 	}
 	return c, errors.Join(errs...)

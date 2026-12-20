@@ -1,7 +1,7 @@
 .PHONY: dev-api web-dev test build sqlc
 
 dev-api:
-	go run ./cmd/palla serve
+	WEB_DEV=1 go run ./cmd/palla serve
 
 web-dev:
 	cd web && npm run dev

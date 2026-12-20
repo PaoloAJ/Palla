@@ -100,11 +100,14 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	assets, err := clientpage.LoadAssets(webFS)
+	assets, err := clientAssets(cfg.WebDev, webFS)
 	if err != nil {
 		return err
 	}
-	if assets.Dev {
+	switch {
+	case cfg.WebDev:
+		slog.Info("WEB_DEV is set; client pages load their script and styles from the Vite dev server")
+	case assets.Dev:
 		slog.Warn("web app is not built; client pages will load their script and styles from the Vite dev server")
 	}
 	pages, err := clientpage.New(galleries, assets, cfg.PublicURL.String(), time.Now)
@@ -134,4 +137,16 @@ func serve() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// clientAssets picks where client pages load their script and styles from:
+// the Vite dev server when WEB_DEV is set, otherwise the embedded build. Dev
+// mode can't be inferred from the embed alone, because a build left over in
+// web/dist would make pages viewed through Vite ask for files only the Go
+// server has.
+func clientAssets(webDev bool, webFS fs.FS) (clientpage.Assets, error) {
+	if webDev {
+		return clientpage.Assets{Dev: true}, nil
+	}
+	return clientpage.LoadAssets(webFS)
 }
