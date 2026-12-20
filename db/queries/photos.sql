@@ -20,7 +20,7 @@ RETURNING *;
 -- name: ListReadyPhotos :many
 SELECT * FROM photos
 WHERE gallery_id = $1 AND status = 'ready'
-ORDER BY position, created_at;
+ORDER BY position, created_at, id;
 
 -- name: GetVisitorPhoto :one
 SELECT p.id, p.status, sqlc.embed(g)
@@ -34,7 +34,7 @@ SELECT * FROM photos WHERE id = $1 AND gallery_id = $2 AND status = 'ready';
 -- name: ListOwnerPhotos :many
 SELECT * FROM photos
 WHERE gallery_id = $1 AND status IN ('ready', 'missing')
-ORDER BY position, created_at;
+ORDER BY position, created_at, id;
 
 -- name: MarkPhotoMissing :exec
 UPDATE photos SET status = 'missing' WHERE id = $1;

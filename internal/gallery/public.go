@@ -71,6 +71,8 @@ func (s *Service) PublicGallery(ctx context.Context, slug string, now time.Time,
 	if view.Photos, err = s.Q.ListReadyPhotos(ctx, row.Gallery.ID); err != nil {
 		return PublicView{}, err
 	}
+	// The chosen cover while it's ready, else the first photo. ListGalleries
+	// applies the same rule for the dashboard.
 	for i, p := range view.Photos {
 		if row.Gallery.CoverPhotoID != nil && p.ID == *row.Gallery.CoverPhotoID {
 			view.CoverID = &view.Photos[i].ID

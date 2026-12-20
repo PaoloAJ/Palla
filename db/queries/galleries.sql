@@ -9,10 +9,13 @@ SELECT g.*, (
 )::bigint AS photo_count,
 cv.id AS cover_id
 FROM galleries g
+-- The cover is the chosen photo while it's ready, else the first ready photo
+-- in gallery order (the same rule as PublicGallery in internal/gallery). A
+-- LEFT JOIN keeps galleries with no ready photo, whose cover_id is NULL.
 LEFT JOIN photos cv ON cv.id = (
     SELECT p.id FROM photos p
     WHERE p.gallery_id = g.id AND p.status = 'ready'
-    ORDER BY COALESCE(p.id = g.cover_photo_id, false) DESC, p.position, p.created_at
+    ORDER BY COALESCE(p.id = g.cover_photo_id, false) DESC, p.position, p.created_at, p.id
     LIMIT 1
 )
 WHERE g.owner_id = $1
