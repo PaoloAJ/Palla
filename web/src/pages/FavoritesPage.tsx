@@ -10,7 +10,7 @@ export default function FavoritesPage() {
   const { id = '' } = useParams()
   const [visitors, setVisitors] = useState<VisitorPicks[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [copied, setCopied] = useState<string | null>(null)
+  const [copied, setCopied] = useState<{ email: string; ok: boolean } | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   useEffect(() => {
@@ -20,13 +20,14 @@ export default function FavoritesPage() {
   useEffect(() => () => clearTimeout(timer.current), [])
 
   function copy(v: VisitorPicks) {
+    const show = (ok: boolean) => {
+      setCopied({ email: v.email, ok })
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => setCopied(null), ok ? 2000 : 6000)
+    }
     navigator.clipboard.writeText(copyNames(v.photos.map((p) => p.filename))).then(
-      () => {
-        setCopied(v.email)
-        clearTimeout(timer.current)
-        timer.current = setTimeout(() => setCopied(null), 2000)
-      },
-      () => {},
+      () => show(true),
+      () => show(false),
     )
   }
 
@@ -45,7 +46,7 @@ export default function FavoritesPage() {
           <section key={v.email} className="settings-section">
             <h2>{v.email}</h2>
             <p className="muted">{v.photos.length === 1 ? '1 photo' : `${v.photos.length} photos`}</p>
-            <ul className="plain-list">
+            <ul className="plain-list selectable">
               {v.photos.map((p) => (
                 <li key={p.id}>{p.filename}</li>
               ))}
@@ -53,7 +54,12 @@ export default function FavoritesPage() {
             <button type="button" className="text-button" onClick={() => copy(v)}>
               Copy filenames
             </button>
-            {copied === v.email && <span className="muted"> Copied.</span>}
+            {copied?.email === v.email && (
+              <span className="muted" role={copied.ok ? undefined : 'alert'}>
+                {' '}
+                {copied.ok ? 'Copied.' : "Couldn't copy. Select the filenames and copy them by hand."}
+              </span>
+            )}
           </section>
         ))}
       </main>

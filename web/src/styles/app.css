@@ -324,3 +324,7 @@
   aspect-ratio: 1;
   object-fit: cover;
 }
+
+.selectable {
+  user-select: text;
+}

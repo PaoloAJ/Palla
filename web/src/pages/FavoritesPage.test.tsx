@@ -66,4 +66,14 @@ describe('FavoritesPage', () => {
     })
     expect(screen.queryByText('Copied.')).not.toBeInTheDocument()
   })
+
+  it('says so when copying fails', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    stub([{ email: 'a@x.com', since: '2026-12-01T00:00:00Z', photos: [{ id: 'p1', filename: 'IMG_1.JPG' }] }])
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy filenames' }))
+    expect(await screen.findByText("Couldn't copy. Select the filenames and copy them by hand.")).toBeInTheDocument()
+    expect(screen.queryByText('Copied.')).not.toBeInTheDocument()
+  })
 })

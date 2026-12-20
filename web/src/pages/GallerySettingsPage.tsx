@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, errorCode } from '../api/client'
 import type { SettingsPatch } from '../api/client'
@@ -30,6 +30,9 @@ export default function GallerySettingsPage() {
   const [loadFailed, setLoadFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [password, setPassword] = useState('')
+  // What the date field shows while typing; null means follow the saved expiry.
+  const [dateDraft, setDateDraft] = useState<string | null>(null)
+  const latest = useRef(0)
 
   useEffect(() => {
     api.getGallery(id).then(
@@ -43,13 +46,30 @@ export default function GallerySettingsPage() {
 
   async function save(patch: SettingsPatch): Promise<boolean> {
     setError(null)
+    const mine = ++latest.current
     try {
-      setGallery(await api.updateSettings(id, patch))
+      const updated = await api.updateSettings(id, patch)
+      // A newer save has started; its response is the one to show.
+      if (mine !== latest.current) return false
+      setGallery(updated)
       return true
     } catch (err) {
-      setError(errorCode(err))
+      if (mine === latest.current) setError(errorCode(err))
       return false
     }
+  }
+
+  async function changeDate(value: string) {
+    setDateDraft(value)
+    // Browsers emit partial years (0002, 0020) while typing; only save a plausible full date.
+    const m = /^(\d{4})-\d{2}-\d{2}$/.exec(value)
+    if (!m || Number(m[1]) < 2000) return
+    if (await save({ expiresAt: closingInstant(value) })) setDateDraft(null)
+  }
+
+  async function removeExpiry() {
+    setDateDraft(null)
+    await save({ expiresAt: null })
   }
 
   async function setPasswordClicked() {
@@ -111,11 +131,11 @@ export default function GallerySettingsPage() {
                   Open until
                   <input
                     type="date"
-                    value={lastOpenDay(gallery.expiresAt)}
-                    onChange={(e) => e.target.value && save({ expiresAt: closingInstant(e.target.value) })}
+                    value={dateDraft ?? lastOpenDay(gallery.expiresAt)}
+                    onChange={(e) => changeDate(e.target.value)}
                   />
                 </label>
-                <button type="button" className="text-button" onClick={() => save({ expiresAt: null })}>
+                <button type="button" className="text-button" onClick={removeExpiry}>
                   Remove expiry
                 </button>
               </div>

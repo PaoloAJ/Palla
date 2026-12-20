@@ -71,6 +71,19 @@ describe('GallerySettingsPage', () => {
     await waitFor(() => expect(screen.getByLabelText('Open until')).toHaveValue('2026-12-31'))
   })
 
+  it('sends nothing for a partly typed year, then saves the full date', async () => {
+    const iso = new Date(2027, 0, 1).toISOString()
+    const f = stub(base, { expiresAt: iso })
+    await renderPage()
+    const input = screen.getByLabelText('Open until')
+    fireEvent.change(input, { target: { value: '0002-12-31' } })
+    fireEvent.change(input, { target: { value: '0020-12-31' } })
+    expect(input).toHaveValue('0020-12-31')
+    expect(patches(f)).toEqual([])
+    fireEvent.change(input, { target: { value: '2026-12-31' } })
+    await waitFor(() => expect(patches(f)).toEqual([{ expiresAt: iso }]))
+  })
+
   it('shows the day before a stored expiry and removes it', async () => {
     const f = stub({ ...base, expiresAt: new Date(2027, 0, 1).toISOString() }, { expiresAt: null })
     await renderPage()
