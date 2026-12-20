@@ -29,4 +29,4 @@ FROM favorites f
 JOIN gallery_visitors v ON v.id = f.visitor_id
 JOIN photos p ON p.id = f.photo_id
 WHERE v.gallery_id = $1 AND p.status = 'ready'
-ORDER BY v.created_at, v.id, p.position;
+ORDER BY v.created_at, v.id, p.position, p.created_at;

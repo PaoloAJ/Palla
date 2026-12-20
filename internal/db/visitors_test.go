@@ -145,6 +145,43 @@ func TestGalleryFavoritesOrder(t *testing.T) {
 	}
 }
 
+// Photos can share a position (uploads registered at the same moment); the
+// favorites list then breaks the tie the way the grid does.
+func TestGalleryFavoritesTiedPositionsFollowGrid(t *testing.T) {
+	q, tx := testdb.New(t)
+	ctx := context.Background()
+	g := newGallery(t, q, newUser(t, q, "f4").ID, "f4")
+	// Inserted first but created later, so insertion order disagrees with the grid.
+	late := readyPhoto(t, q, g.ID, "late.jpg", "f-late")
+	early := readyPhoto(t, q, g.ID, "early.jpg", "f-early")
+	if _, err := tx.Exec(ctx, "UPDATE photos SET position = 1, created_at = now() + interval '1 minute' WHERE id = $1", late.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE photos SET position = 1 WHERE id = $1", early.ID); err != nil {
+		t.Fatal(err)
+	}
+	v := newVisitor(t, q, g.ID, "a@example.com")
+	for _, p := range []db.Photo{late, early} {
+		if err := q.AddFavorite(ctx, db.AddFavoriteParams{VisitorID: v.ID, PhotoID: p.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	grid, err := q.ListReadyPhotos(ctx, g.ID)
+	if err != nil || len(grid) != 2 || grid[0].ID != early.ID {
+		t.Fatalf("grid = %+v, %v; want early first", grid, err)
+	}
+	rows, err := q.ListGalleryFavorites(ctx, g.ID)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("rows = %+v, %v", rows, err)
+	}
+	for i := range grid {
+		if rows[i].PhotoID != grid[i].ID {
+			t.Errorf("favorite %d = %s, grid has %s", i, rows[i].Filename, grid[i].Filename)
+		}
+	}
+}
+
 func TestDeleteGalleryCascades(t *testing.T) {
 	q, tx := testdb.New(t)
 	ctx := context.Background()
