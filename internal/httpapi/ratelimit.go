@@ -17,9 +17,10 @@ const (
 	pruneEvery  = time.Minute
 )
 
-// unlockLimiter limits password guesses per client IP and gallery: a burst of
-// five, then one every 12 seconds. Entries idle for ten minutes are dropped
-// (by then their bucket is full again, so forgetting them changes nothing).
+// unlockLimiter limits wrong password guesses per client IP and gallery: a
+// burst of five, then one every 12 seconds. A right password costs nothing.
+// Entries idle for ten minutes are dropped (by then their bucket is full
+// again, so forgetting them changes nothing).
 type unlockLimiter struct {
 	now func() time.Time
 
@@ -33,15 +34,20 @@ type limitKey struct{ ip, gallery string }
 type limitEntry struct {
 	lim  *rate.Limiter
 	last time.Time
+	// held counts attempts still being checked. Each holds a token without
+	// spending it, so parallel guesses can't all pass before any is charged.
+	held int
 }
 
 func newUnlockLimiter(now func() time.Time) *unlockLimiter {
 	return &unlockLimiter{now: now, entries: map[limitKey]*limitEntry{}}
 }
 
-// Allow reports whether ip may try another password on the gallery now, and
-// counts the attempt if so.
-func (l *unlockLimiter) Allow(ip, galleryID string) bool {
+// Begin starts a password attempt by ip on the gallery. It reports false when
+// the client has no attempt left. Otherwise the caller checks the password and
+// then calls end exactly once: end(true) spends the attempt (wrong password),
+// end(false) gives it back.
+func (l *unlockLimiter) Begin(ip, galleryID string) (end func(wrong bool), ok bool) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -49,7 +55,7 @@ func (l *unlockLimiter) Allow(ip, galleryID string) bool {
 	// and its tests on the injected clock.
 	if now.Sub(l.lastPrune) >= pruneEvery {
 		for k, e := range l.entries {
-			if now.Sub(e.last) >= unlockIdle {
+			if e.held == 0 && now.Sub(e.last) >= unlockIdle {
 				delete(l.entries, k)
 			}
 		}
@@ -62,7 +68,21 @@ func (l *unlockLimiter) Allow(ip, galleryID string) bool {
 		l.entries[k] = e
 	}
 	e.last = now
-	return e.lim.AllowN(now, 1)
+	if e.lim.TokensAt(now)-float64(e.held) < 1 {
+		return nil, false
+	}
+	e.held++
+	return func(wrong bool) {
+		now := l.now()
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		e.held--
+		e.last = now
+		if wrong {
+			// The held token is still there: only this attempt could spend it.
+			e.lim.AllowN(now, 1)
+		}
+	}, true
 }
 
 func (l *unlockLimiter) size() int {

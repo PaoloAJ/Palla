@@ -50,7 +50,8 @@ func (d Deps) unlockGet(c *gin.Context) {
 }
 
 // unlock serves POST /g/:slug/unlock. The limiter is checked before the
-// password so a limited client is refused even with the right one.
+// password so a limited client is refused even with the right one, and only
+// a wrong password counts against it.
 func (d Deps) unlock(limiter *unlockLimiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		w, r := c.Writer, c.Request
@@ -76,10 +77,13 @@ func (d Deps) unlock(limiter *unlockLimiter) gin.HandlerFunc {
 			return
 		}
 
-		if !limiter.Allow(clientIP(r), g.ID.String()) {
+		end, ok := limiter.Begin(clientIP(r), g.ID.String())
+		if !ok {
 			d.Client.Locked(w, r, g.Slug, g.Title, http.StatusTooManyRequests, tooManyAttempts)
 			return
 		}
+		wrong := false
+		defer func() { end(wrong) }()
 		// An oversized body leaves the password empty, which is just wrong.
 		r.Body = http.MaxBytesReader(w, r.Body, maxUnlockBody)
 		unlocked, err := d.Galleries.CheckGalleryPassword(ctx, g.Slug, r.PostFormValue("password"), now)
@@ -88,6 +92,7 @@ func (d Deps) unlock(limiter *unlockLimiter) gin.HandlerFunc {
 			d.GalleryCookies.GrantAccess(w, unlocked)
 			c.Redirect(http.StatusSeeOther, "/g/"+unlocked.Slug)
 		case errors.Is(err, gallery.ErrInvalid):
+			wrong = true
 			d.Client.Locked(w, r, g.Slug, g.Title, http.StatusUnauthorized, wrongPassword)
 		case errors.Is(err, gallery.ErrNotFound):
 			d.Client.NotFound(w, r)

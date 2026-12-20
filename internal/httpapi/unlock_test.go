@@ -102,8 +102,11 @@ func TestUnlockFlow(t *testing.T) {
 func TestPasswordChangeRevokesCookie(t *testing.T) {
 	e := newEnv(t)
 	id, slug, photo := e.passwordGallery(t)
+	e.setGallery(t, id, "downloads = true")
+	e.stock("file-"+photo, []byte("original-bytes"))
 	ck := accessCookie(t, e.unlock(nil, slug, galleryPassword), id)
 	expectPage(t, e.do(ck, "GET", "/g/"+slug, nil), http.StatusOK, "/img/"+photo+"/s")
+	e.expect(t, e.do(ck, "GET", "/dl/photo/"+photo, nil), http.StatusOK, "")
 
 	newPw := "something-else"
 	gid := uuid.MustParse(id)
@@ -113,6 +116,11 @@ func TestPasswordChangeRevokesCookie(t *testing.T) {
 	}
 	expectPage(t, e.do(ck, "GET", "/g/"+slug, nil), http.StatusOK, lockedText)
 	e.expect(t, e.do(ck, "GET", "/img/"+photo+"/s", nil), http.StatusNotFound, "not_found")
+	// With downloads on, the refusal is the lock, not downloads-off.
+	rec := e.do(ck, "GET", "/dl/photo/"+photo, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/g/"+slug {
+		t.Errorf("download with the old cookie: %d Location %q", rec.Code, rec.Header().Get("Location"))
+	}
 }
 
 func TestUnlockRateLimit(t *testing.T) {
@@ -133,6 +141,24 @@ func TestUnlockRateLimit(t *testing.T) {
 	// The limit is per IP and gallery.
 	expectPage(t, e.unlock(nil, slug2, "wrong-password"), http.StatusUnauthorized, wrongText)
 	expectPage(t, e.unlock(nil, slug, "wrong-password", "CF-Connecting-IP", "203.0.113.9"), http.StatusUnauthorized, wrongText)
+}
+
+// Only wrong passwords count against the limit: a visitor who unlocks again
+// and again (cleared cookies, several devices behind one IP) isn't locked out.
+func TestUnlockLimitCountsOnlyWrongPasswords(t *testing.T) {
+	e := newEnv(t)
+	_, slug, _ := e.passwordGallery(t)
+
+	for i := 0; i < 10; i++ {
+		rec := e.unlock(nil, slug, galleryPassword)
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/g/"+slug {
+			t.Fatalf("right password %d: %d Location %q", i+1, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	for i := 0; i < 5; i++ {
+		expectPage(t, e.unlock(nil, slug, "wrong-password"), http.StatusUnauthorized, wrongText)
+	}
+	expectPage(t, e.unlock(nil, slug, "wrong-password"), http.StatusTooManyRequests, limitedText)
 }
 
 func TestOwnerSkipsPasswordPage(t *testing.T) {

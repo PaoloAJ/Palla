@@ -9,11 +9,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// recoverJSON turns a handler panic into a logged 500 {"error":"internal"},
-// or, once the response has started, leaves it as written. A panic with
-// http.ErrAbortHandler goes on up: net/http then drops the connection, which
-// is how a handler tells the client a streamed response is incomplete.
-// gin.Recovery would swallow it and end the response cleanly.
+// recoverJSON turns a handler panic into a logged 500 {"error":"internal"}.
+// Once the response has started, it logs the panic and re-panics with
+// http.ErrAbortHandler instead, so net/http drops the connection and the
+// client sees the body is incomplete rather than a clean, truncated end. A
+// panic with http.ErrAbortHandler itself goes on up unlogged; that is how a
+// handler aborts a streamed response. gin.Recovery would swallow both and end
+// the response cleanly.
 func recoverJSON() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
@@ -27,8 +29,7 @@ func recoverJSON() gin.HandlerFunc {
 			slog.Error("handler panic", "method", c.Request.Method, "path", c.Request.URL.Path,
 				"panic", v, "stack", string(debug.Stack()))
 			if c.Writer.Written() {
-				c.Abort()
-				return
+				panic(http.ErrAbortHandler)
 			}
 			abortJSON(c, http.StatusInternalServerError, "internal")
 		}()
