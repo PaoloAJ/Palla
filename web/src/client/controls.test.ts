@@ -1,14 +1,19 @@
 import { beforeEach, expect, test } from 'vitest'
-import { mountControls, mountThemeControl, mountViewControl, VIEW_KEY } from './controls'
+import { mountControls, mountThemeControl, mountViewControl } from './controls'
 
-function memoryStorage() {
-  const m = new Map<string, string>()
-  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }
+// The view cookie is scoped to /g, so the page has to be under it to read it back.
+function clearViewCookie() {
+  document.cookie = 'palla_view=; Path=/g; Max-Age=0'
 }
 const button = (c: HTMLElement, label: string) =>
   [...c.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement
 
-beforeEach(() => localStorage.clear())
+beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
+  history.replaceState(null, '', '/g/abcdefghjkmn')
+  clearViewCookie()
+})
 
 test('theme control switches data-theme and storage', () => {
   const root = document.createElement('html')
@@ -23,37 +28,81 @@ test('theme control switches data-theme and storage', () => {
   expect(button(c, 'Light').getAttribute('aria-pressed')).toBe('false')
 })
 
-test('view control toggles reel and remembers it', () => {
+test('view control toggles reel and grid', () => {
   const root = document.createElement('html')
-  const storage = memoryStorage()
   const c = document.createElement('div')
-  mountViewControl(c, root, storage)
-  expect(VIEW_KEY).toBe('palla.view')
+  mountViewControl(c, root)
   expect(button(c, 'Grid').getAttribute('aria-pressed')).toBe('true')
   button(c, 'Reel').click()
   expect(root.dataset.view).toBe('reel')
-  expect(storage.getItem('palla.view')).toBe('reel')
   expect(button(c, 'Reel').getAttribute('aria-pressed')).toBe('true')
   button(c, 'Grid').click()
   expect(root.dataset.view).toBeUndefined()
-  expect(storage.getItem('palla.view')).toBe('grid')
   expect(button(c, 'Grid').getAttribute('aria-pressed')).toBe('true')
+})
+
+test('choosing reel writes the view cookie', () => {
+  const root = document.createElement('html')
+  const c = document.createElement('div')
+  mountViewControl(c, root)
+  button(c, 'Reel').click()
+  expect(document.cookie).toContain('palla_view=reel')
+  expect(sessionStorage.length).toBe(0)
+})
+
+test('choosing grid writes the view cookie', () => {
+  const root = document.createElement('html')
+  root.dataset.view = 'reel'
+  const c = document.createElement('div')
+  mountViewControl(c, root)
+  button(c, 'Grid').click()
+  expect(document.cookie).toContain('palla_view=grid')
+  expect(document.cookie).not.toContain('palla_view=reel')
+  expect(sessionStorage.length).toBe(0)
+})
+
+test('the view cookie lasts a year, is scoped to /g and gets Secure only on https', () => {
+  const sets: string[] = []
+  const doc = document.implementation.createHTMLDocument()
+  Object.defineProperty(doc, 'cookie', { set: (v: string) => void sets.push(v), get: () => '' })
+  const c = doc.createElement('div')
+  mountViewControl(c, doc.documentElement)
+  button(c, 'Reel').click()
+  expect(sets[0]).toMatch(/^palla_view=reel; Path=\/g; Max-Age=31536000; SameSite=Lax(; Secure)?$/)
+  expect(sets[0].endsWith('Secure')).toBe(location.protocol === 'https:')
 })
 
 test('view control starts pressed on Reel when the page is already a reel', () => {
   const root = document.createElement('html')
   root.dataset.view = 'reel'
   const c = document.createElement('div')
-  mountViewControl(c, root, memoryStorage())
+  mountViewControl(c, root)
   expect(button(c, 'Reel').getAttribute('aria-pressed')).toBe('true')
 })
 
-test('view control survives throwing storage', () => {
-  const root = document.createElement('html')
-  const c = document.createElement('div')
-  mountViewControl(c, root, { getItem: () => null, setItem: () => { throw new Error('denied') } })
+test('view control survives a browser that refuses cookies', () => {
+  const doc = document.implementation.createHTMLDocument()
+  Object.defineProperty(doc, 'cookie', {
+    set: () => {
+      throw new Error('denied')
+    },
+    get: () => '',
+  })
+  const c = doc.createElement('div')
+  mountViewControl(c, doc.documentElement)
   expect(() => button(c, 'Reel').click()).not.toThrow()
-  expect(root.dataset.view).toBe('reel')
+  expect(doc.documentElement.dataset.view).toBe('reel')
+})
+
+test('mountControls keeps the favorites filter first', () => {
+  const doc = document.implementation.createHTMLDocument()
+  doc.body.innerHTML = '<div id="controls"><button type="button" class="fav-filter" hidden>Favorites (0)</button></div>'
+  mountControls(doc)
+  const c = doc.getElementById('controls') as HTMLElement
+  expect(c.children).toHaveLength(3)
+  expect(c.children[0].classList.contains('fav-filter')).toBe(true)
+  expect(c.children[1].textContent).toBe('Grid/Reel')
+  expect(c.children[2].textContent).toBe('Light/Dark')
 })
 
 test('mountControls fills #controls with both controls', () => {
@@ -92,27 +141,27 @@ function photoRoot(view?: 'reel'): { root: HTMLElement; imgs: () => HTMLImageEle
 
 test('a page that starts as a reel loads full-width images', () => {
   const { root, imgs } = photoRoot('reel')
-  mountViewControl(document.createElement('div'), root, memoryStorage())
+  mountViewControl(document.createElement('div'), root)
   expect(imgs().map((i) => i.getAttribute('sizes'))).toEqual(['100vw', '100vw'])
 })
 
 test('a page that starts as a grid keeps the grid sizes', () => {
   const { root, imgs } = photoRoot()
-  mountViewControl(document.createElement('div'), root, memoryStorage())
+  mountViewControl(document.createElement('div'), root)
   expect(imgs().map((i) => i.getAttribute('sizes'))).toEqual([GRID_SIZES, GRID_SIZES])
 })
 
 test('a grid page puts the grid sizes back on tiles served with reel sizes', () => {
   const { root, imgs } = photoRoot()
   imgs()[0].setAttribute('sizes', '(min-width: 640px) 300px, 100vw')
-  mountViewControl(document.createElement('div'), root, memoryStorage())
+  mountViewControl(document.createElement('div'), root)
   expect(imgs().map((i) => i.getAttribute('sizes'))).toEqual([GRID_SIZES, GRID_SIZES])
 })
 
 test('switching views swaps image sizes', () => {
   const { root, imgs } = photoRoot()
   const c = document.createElement('div')
-  mountViewControl(c, root, memoryStorage())
+  mountViewControl(c, root)
   button(c, 'Reel').click()
   expect(imgs().map((i) => i.getAttribute('sizes'))).toEqual(['100vw', '100vw'])
   button(c, 'Grid').click()

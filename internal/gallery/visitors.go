@@ -34,8 +34,8 @@ func normalizeEmail(s string) (string, error) {
 }
 
 // gallery returns the gallery behind slug if the request may enter it, with
-// the same errors as PublicGallery. On ErrExpired and ErrLocked the row is
-// still returned so a page can show the title.
+// the same errors as PublicGallery. On ErrLocked the row is still returned so
+// a page can show the title; an expired gallery is ErrNotFound with no row.
 func (s *Service) gallery(ctx context.Context, slug string, now time.Time, gate Gate) (db.GetGalleryBySlugRow, error) {
 	if !ValidSlug(slug) {
 		return db.GetGalleryBySlugRow{}, ErrNotFound
@@ -48,7 +48,7 @@ func (s *Service) gallery(ctx context.Context, slug string, now time.Time, gate 
 		return db.GetGalleryBySlugRow{}, err
 	}
 	if expired(row.Gallery.ExpiresAt, now) {
-		return row, ErrExpired
+		return db.GetGalleryBySlugRow{}, ErrNotFound
 	}
 	if locked(row.Gallery, gate) {
 		return row, ErrLocked
@@ -57,7 +57,7 @@ func (s *Service) gallery(ctx context.Context, slug string, now time.Time, gate 
 }
 
 // OpenGallery returns the gallery behind slug when the request may enter it:
-// ErrNotFound, ErrExpired and ErrLocked as for PublicGallery, without loading
+// ErrNotFound and ErrLocked as for PublicGallery, without loading
 // the photos.
 func (s *Service) OpenGallery(ctx context.Context, slug string, now time.Time, gate Gate) (db.Gallery, error) {
 	row, err := s.gallery(ctx, slug, now, gate)

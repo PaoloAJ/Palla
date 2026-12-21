@@ -98,6 +98,11 @@ async function updateSettings(id: string, patch: SettingsPatch): Promise<Gallery
   return (await res.json()) as Gallery
 }
 
+async function newLink(id: string): Promise<Gallery> {
+  const res = await request(`/api/galleries/${id}/link`, { method: 'POST' })
+  return (await res.json()) as Gallery
+}
+
 async function galleryFavorites(id: string): Promise<VisitorPicks[]> {
   const res = await request(`/api/galleries/${id}/favorites`)
   return ((await res.json()) as { visitors: VisitorPicks[] }).visitors
@@ -105,6 +110,11 @@ async function galleryFavorites(id: string): Promise<VisitorPicks[]> {
 
 async function deleteGallery(id: string): Promise<void> {
   await request(`/api/galleries/${id}`, { method: 'DELETE' })
+}
+
+async function recheckPhoto(id: string): Promise<Photo> {
+  const res = await request(`/api/photos/${id}/recheck`, { method: 'POST' })
+  return (await res.json()) as Photo
 }
 
 async function deletePhoto(id: string): Promise<void> {
@@ -125,9 +135,11 @@ export const api = {
   putSize,
   completePhoto,
   updateSettings,
+  newLink,
   galleryFavorites,
   deleteGallery,
   deletePhoto,
+  recheckPhoto,
   deleteAccount,
 }
 

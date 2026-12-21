@@ -13,13 +13,14 @@ import (
 	"palla/internal/db"
 	"palla/internal/download"
 	"palla/internal/google"
+	"palla/internal/media"
 )
 
 // ErrDownloadsOff means the photographer turned downloads off for the gallery.
 var ErrDownloadsOff = errors.New("gallery: downloads turned off")
 
 // Original is a photo's original file, streaming from Drive. Gallery is the
-// photo's gallery; it is also filled on ErrExpired, ErrLocked,
+// photo's gallery; it is also filled on ErrLocked,
 // ErrDownloadsOff and google.ErrReconnect so a refusal page can name it.
 type Original struct {
 	Filename string
@@ -31,14 +32,14 @@ type Original struct {
 }
 
 // mayDownload applies the download rules: the gallery's owner always may;
-// anyone else needs the gallery unexpired, past its password and with
-// downloads on, refused in that order.
+// anyone else needs the gallery unexpired (an expired one is not found), past
+// its password and with downloads on, refused in that order.
 func mayDownload(g db.Gallery, viewer uuid.UUID, now time.Time, gate Gate) error {
 	switch {
 	case viewer != uuid.Nil && viewer == g.OwnerID:
 		return nil
 	case expired(g.ExpiresAt, now):
-		return ErrExpired
+		return ErrNotFound
 	case locked(g, gate):
 		return ErrLocked
 	case !g.Downloads:
@@ -70,6 +71,10 @@ func (s *Service) OpenOriginal(ctx context.Context, photoID, viewer uuid.UUID, n
 	}
 	o := Original{Gallery: g}
 	if err := mayDownload(g, viewer, now, gate); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			// Not found says nothing about the gallery.
+			return Original{}, err
+		}
 		return o, err
 	}
 	body, size, err := s.openDriveFile(ctx, g.OwnerID, *row.DriveFileID)
@@ -108,6 +113,9 @@ func (s *Service) ZipGallery(ctx context.Context, slug string, viewer uuid.UUID,
 	}
 	g := row.Gallery
 	if err := mayDownload(g, viewer, now, gate); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return db.Gallery{}, nil, nil, err
+		}
 		return g, nil, nil, err
 	}
 	photos, err := s.Q.ListReadyPhotos(ctx, g.ID)
@@ -119,9 +127,12 @@ func (s *Service) ZipGallery(ctx context.Context, slug string, viewer uuid.UUID,
 		if p.DriveFileID == nil {
 			continue
 		}
-		modified := p.CreatedAt
+		// A zip entry carries only a wall-clock time. taken_at holds the camera's
+		// clock stored as UTC, so read its UTC fields; created_at is a real
+		// instant, shown in the server's zone.
+		modified := p.CreatedAt.In(time.Local)
 		if p.TakenAt != nil {
-			modified = *p.TakenAt
+			modified = p.TakenAt.UTC()
 		}
 		files = append(files, download.File{Name: p.Filename, Modified: modified, Key: p})
 	}
@@ -152,4 +163,21 @@ func (s *Service) openDriveFile(ctx context.Context, ownerID uuid.UUID, fileID s
 		return nil, 0, mapDriveErr(err)
 	}
 	return body, size, nil
+}
+
+// OpenForRebuild streams a photo's original for media.Rebuilder. An original
+// Drive no longer has, or has in the trash, wraps media.ErrMissing; a revoked
+// Google access wraps media.ErrReconnect as well as google.ErrReconnect. The
+// photo is not marked here: the rebuilder does that.
+func (s *Service) OpenForRebuild(ctx context.Context, p db.ListPhotosForRebuildRow) (io.ReadCloser, error) {
+	body, _, err := s.openDriveFile(ctx, p.OwnerID, p.DriveFileID)
+	switch {
+	case errors.Is(err, google.ErrNotFound):
+		return nil, fmt.Errorf("%w: %w", media.ErrMissing, err)
+	case errors.Is(err, google.ErrReconnect):
+		return nil, fmt.Errorf("%w: %w", media.ErrReconnect, err)
+	case err != nil:
+		return nil, err
+	}
+	return body, nil
 }

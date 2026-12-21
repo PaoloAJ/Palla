@@ -295,6 +295,24 @@ test('steps only through favorites while the filter is on', () => {
   expect(photo().alt).toBe('Photo 2 of 3')
 })
 
+test('viewer counts only favorites while filtering', () => {
+  create()
+  const grid = document.getElementById('photos') as HTMLElement
+  document.querySelectorAll('li:not(.grid-end)').forEach((li, i) => {
+    li.insertAdjacentHTML('beforeend', `<button class="heart" aria-pressed="${i !== 1}"></button>`)
+  })
+  clickTile(0)
+  expect(counter()).toContain('1 / 3')
+  grid.dataset.filter = 'favorites'
+  button('Close').click()
+  clickTile(0)
+  expect(counter()).toContain('1 / 2')
+  button('Next').click()
+  expect(counter()).toContain('2 / 2')
+  key('ArrowLeft')
+  expect(counter()).toContain('1 / 2')
+})
+
 test('the Download link follows the open photo when downloads are on', () => {
   create(undefined, 'true')
   clickTile(1)

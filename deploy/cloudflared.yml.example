@@ -1,0 +1,13 @@
+# Copy to /etc/cloudflared/config.yml after `cloudflared tunnel login`
+# and `cloudflared tunnel create palla`. Replace the placeholders.
+tunnel: <TUNNEL-UUID>
+credentials-file: /etc/cloudflared/<TUNNEL-UUID>.json
+
+ingress:
+  - hostname: gallery.example.com
+    service: http://127.0.0.1:8080
+  - service: http_status:404
+
+# Then route the name and start the service:
+#   cloudflared tunnel route dns palla gallery.example.com
+#   sudo cloudflared service install

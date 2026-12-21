@@ -361,6 +361,25 @@ describe('gallery page restyle', () => {
     expect(screen.getByRole('link', { name: /\/g\/abc123def456/ })).toHaveAttribute('href', '/g/abc123def456')
   })
 
+  it('expired gallery shows the expired note instead of the link', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: '2020-01-01T00:00:00Z' },
+            photos: [photo('p1', 'a.jpg', 3000, 2000)],
+          }),
+          { status: 200 },
+        ),
+      ),
+    )
+    await renderPage()
+    expect(screen.getByText('Expired. Clients see Not found. Set a new date in Settings; that gives the gallery a new link.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /\/g\/abc123def456/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument()
+  })
+
   it('photos sit in the justified grid', async () => {
     stubSlugGallery()
     await renderPage()
@@ -454,5 +473,99 @@ describe('gallery page links, deletes and missing photos', () => {
     fireEvent.click(within(tile).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(screen.queryByText('Missing from Drive')).not.toBeInTheDocument())
     expect(deletes(f).map((c) => c[0])).toEqual(['/api/photos/p2'])
+  })
+
+  it('delete is disabled while in flight', async () => {
+    let finish!: () => void
+    const f = vi.fn(async (_u: string, init?: RequestInit) =>
+      init?.method === 'DELETE'
+        ? new Promise<Response>((resolve) => (finish = () => resolve(new Response(null, { status: 204 }))))
+        : new Response(galleryBody([photo('p1', 'a.jpg')]), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', f)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await renderPage()
+    const button = screen.getByRole('button', { name: 'Delete' })
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    fireEvent.click(button)
+    expect(deletes(f)).toHaveLength(1)
+    finish()
+    await waitFor(() => expect(screen.queryByAltText('a.jpg')).not.toBeInTheDocument())
+  })
+
+  it("delete shows Couldn't delete on a 500", async () => {
+    stubWithDelete([photo('p1', 'a.jpg')], () => new Response(JSON.stringify({ error: 'internal' }), { status: 500 }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText("Couldn't delete. Please try again.")).toBeInTheDocument()
+    expect(screen.getByAltText('a.jpg')).toBeInTheDocument()
+  })
+
+  describe('check again', () => {
+    const missing = () => ({ ...photo('p2', 'gone.jpg', 4000, 3000, 2), status: 'missing' as const })
+
+    function stubRecheck(respond: () => Response | Promise<Response>) {
+      const f = vi.fn(async (u: string, init?: RequestInit) =>
+        init?.method === 'POST' && u === '/api/photos/p2/recheck'
+          ? respond()
+          : new Response(galleryBody([photo('p1', 'a.jpg'), missing()]), { status: 200 }),
+      )
+      vi.stubGlobal('fetch', f)
+      return f
+    }
+    const tile = () => screen.getByText('Missing from Drive').closest('li')!
+
+    it('restores a photo', async () => {
+      const f = stubRecheck(() => new Response(JSON.stringify({ ...photo('p2', 'gone.jpg', 4000, 3000, 2) }), { status: 200 }))
+      await renderPage()
+      const li = tile()
+      fireEvent.click(within(li).getByRole('button', { name: 'Check again' }))
+      await waitFor(() => expect(within(li).getByAltText('gone.jpg')).toBeInTheDocument())
+      expect(screen.queryByText('Missing from Drive')).toBeNull()
+      expect(within(li).queryByRole('button', { name: 'Check again' })).toBeNull()
+      expect(f.mock.calls.filter((c) => c[1]?.method === 'POST').map((c) => c[0])).toEqual(['/api/photos/p2/recheck'])
+    })
+
+    it('says still missing', async () => {
+      stubRecheck(() => new Response(JSON.stringify(missing()), { status: 200 }))
+      await renderPage()
+      const li = tile()
+      fireEvent.click(within(li).getByRole('button', { name: 'Check again' }))
+      expect(await within(li).findByText('Still missing from Drive.')).toBeInTheDocument()
+      expect(within(li).getByRole('button', { name: 'Check again' })).toBeEnabled()
+    })
+
+    it('shows reconnect on 409', async () => {
+      stubRecheck(() => new Response(JSON.stringify({ error: 'reconnect_required' }), { status: 409 }))
+      await renderPage()
+      const li = tile()
+      fireEvent.click(within(li).getByRole('button', { name: 'Check again' }))
+      expect(await within(li).findByText('Palla lost access to your Google Drive.')).toBeInTheDocument()
+      expect(within(li).getByRole('link', { name: 'Reconnect Google' })).toHaveAttribute('href', '/auth/google')
+    })
+
+    it('shows the error on any other failure', async () => {
+      stubRecheck(() => new Response(JSON.stringify({ error: 'internal' }), { status: 500 }))
+      await renderPage()
+      const li = tile()
+      fireEvent.click(within(li).getByRole('button', { name: 'Check again' }))
+      expect(await within(li).findByText("Couldn't check. Please try again.")).toBeInTheDocument()
+    })
+
+    it('is disabled while checking', async () => {
+      let finish!: () => void
+      const f = stubRecheck(() => new Promise<Response>((resolve) => (finish = () => resolve(new Response(JSON.stringify(missing()), { status: 200 })))))
+      await renderPage()
+      const li = tile()
+      const button = within(li).getByRole('button', { name: 'Check again' })
+      fireEvent.click(button)
+      await waitFor(() => expect(button).toBeDisabled())
+      fireEvent.click(button)
+      expect(f.mock.calls.filter((c) => c[1]?.method === 'POST')).toHaveLength(1)
+      finish()
+      await waitFor(() => expect(button).toBeEnabled())
+    })
   })
 })

@@ -16,6 +16,11 @@ function lastOpenDay(expiresAt: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+function localToday(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
 // "Open through that day" means closing at the start of the next local day.
 function closingInstant(day: string): string {
   const [y, m, d] = day.split('-').map(Number)
@@ -34,10 +39,15 @@ export default function GallerySettingsPage() {
   // What the date field shows while typing; null means follow the saved expiry.
   const [dateDraft, setDateDraft] = useState<string | null>(null)
   const latest = useRef(0)
+  const [linking, setLinking] = useState(false)
+  // The slug on screen, to notice when a save gives the gallery a new one.
+  const shownSlug = useRef('')
+  const [rotated, setRotated] = useState(false)
 
   useEffect(() => {
     api.getGallery(id).then(
       (res) => {
+        shownSlug.current = res.gallery.slug
         setGallery(res.gallery)
         setPhotos(res.photos.filter((p) => p.status === 'ready').sort((a, b) => a.position - b.position))
       },
@@ -52,6 +62,8 @@ export default function GallerySettingsPage() {
       const updated = await api.updateSettings(id, patch)
       // A newer save has started; its response is the one to show.
       if (mine !== latest.current) return false
+      if (updated.slug !== shownSlug.current) setRotated(true)
+      shownSlug.current = updated.slug
       setGallery(updated)
       return true
     } catch (err) {
@@ -65,6 +77,16 @@ export default function GallerySettingsPage() {
     // Browsers emit partial years (0002, 0020) while typing; only save a plausible full date.
     const m = /^(\d{4})-\d{2}-\d{2}$/.exec(value)
     if (!m || Number(m[1]) < 2000) return
+    // Today or earlier closes the gallery, and a later date then gives it a new link.
+    if (
+      value <= localToday() &&
+      !window.confirm(
+        'Clients will see Not found from that day, and opening the gallery again later gives it a new link. Save this date?',
+      )
+    ) {
+      setDateDraft(null)
+      return
+    }
     if (await save({ expiresAt: closingInstant(value) })) setDateDraft(null)
   }
 
@@ -75,6 +97,25 @@ export default function GallerySettingsPage() {
 
   async function setPasswordClicked() {
     if (await save({ password })) setPassword('')
+  }
+
+  async function makeNewLink() {
+    if (!window.confirm('The current link stops working right away. Make a new link?')) return
+    setError(null)
+    setLinking(true)
+    // Outranks any save still in flight, so its older answer can't put the dead link back.
+    const mine = ++latest.current
+    try {
+      const updated = await api.newLink(id)
+      if (mine === latest.current) {
+        shownSlug.current = updated.slug
+        setGallery(updated)
+      }
+    } catch (err) {
+      if (mine === latest.current) setError(errorCode(err))
+    } finally {
+      setLinking(false)
+    }
   }
 
   async function remove() {
@@ -89,10 +130,13 @@ export default function GallerySettingsPage() {
     navigate('/')
   }
 
+  const expired = gallery !== null && gallery.expiresAt !== null && new Date(gallery.expiresAt).getTime() <= Date.now()
+
   return (
     <>
       <PageHeader backTo={`/galleries/${id}`} backLabel="Back to gallery" />
       <main className="page settings">
+        {!gallery && !loadFailed && <p className="muted">Loading…</p>}
         {loadFailed && <p role="alert">Couldn't load this gallery.</p>}
         {error && (
           <p>
@@ -117,7 +161,7 @@ export default function GallerySettingsPage() {
                     aria-describedby={passwordHint}
                   />
                 </label>
-                <button type="button" className="text-button" onClick={setPasswordClicked}>
+                <button type="button" className="text-button" disabled={password === ''} onClick={setPasswordClicked}>
                   Set password
                 </button>
                 <button type="button" className="text-button" onClick={() => save({ password: null })}>
@@ -136,6 +180,7 @@ export default function GallerySettingsPage() {
                   Open until
                   <input
                     type="date"
+                    min={localToday()}
                     value={dateDraft ?? lastOpenDay(gallery.expiresAt)}
                     onChange={(e) => changeDate(e.target.value)}
                   />
@@ -144,6 +189,23 @@ export default function GallerySettingsPage() {
                   Remove expiry
                 </button>
               </div>
+            </section>
+
+            <section className="settings-section">
+              <h2>Link</h2>
+              <p>
+                <a href={`/g/${gallery.slug}`} target="_blank" rel="noopener">
+                  {`${window.location.origin}/g/${gallery.slug}`}
+                </a>
+                {expired && <span className="muted"> (expired)</span>}
+              </p>
+              {rotated && <p className="muted">This gallery has a new link.</p>}
+              <div className="settings-row">
+                <button type="button" className="text-button" disabled={linking} onClick={makeNewLink}>
+                  Make a new link
+                </button>
+              </div>
+              <p className="muted field-hint">The current link stops working right away.</p>
             </section>
 
             <section className="settings-section">

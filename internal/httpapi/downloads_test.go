@@ -223,7 +223,6 @@ func TestDownloadRefusals(t *testing.T) {
 	const (
 		photoGone    = "This photo is no longer available."
 		downloadsOff = "Downloads are turned off for this gallery."
-		expired      = "This gallery has expired."
 		paused       = "Downloads are paused. Please try again later."
 		noGallery    = "Gallery not found"
 	)
@@ -269,6 +268,8 @@ func TestDownloadRefusals(t *testing.T) {
 		}
 	}
 	e.setGallery(t, gid, "downloads = true")
+	// Refusals count against the zip limit too; start the rest afresh.
+	e.clock.advance(zipBurst * zipEvery)
 
 	e.tokens.Err = google.ErrReconnect
 	for _, p := range []string{photo, zipURL} {
@@ -294,8 +295,13 @@ func TestDownloadRefusals(t *testing.T) {
 	}
 
 	e.setGallery(t, gid, "expires_at = now() - interval '1 day'")
+	// Expired reads as unknown, whoever asks, and never names the gallery.
+	expectPage(t, e.do(nil, "GET", photo, nil), http.StatusNotFound, photoGone)
+	expectPage(t, e.do(nil, "GET", zipURL, nil), http.StatusNotFound, noGallery)
 	for _, p := range []string{photo, zipURL} {
-		expectPage(t, e.do(nil, "GET", p, nil), http.StatusGone, expired, "<h1>Wedding</h1>")
+		if rec := e.do(nil, "GET", p, nil); strings.Contains(rec.Body.String(), "Wedding") {
+			t.Errorf("%s: expired gallery's title leaks\n%s", p, rec.Body)
+		}
 	}
 
 	e.drive.Mu.Lock()

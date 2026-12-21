@@ -101,3 +101,12 @@ jobs:
         with:
           sqlc-version: "1.31.1"
       - run: sqlc diff
+
+  scripts:
+    name: Server scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # shellcheck is preinstalled on ubuntu-latest.
+      - run: make test-scripts

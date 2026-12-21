@@ -211,9 +211,9 @@ func TestFavoritesOnExpiredGallery(t *testing.T) {
 	gid, slug, photos := e.openGallery(t)
 	ck := e.joined(t, slug, gid, "ana@example.com")
 	e.setGallery(t, gid, "expires_at = now() - interval '1 minute'")
-	e.expect(t, e.join(t, nil, slug, "ana@example.com"), http.StatusGone, "expired")
-	e.expect(t, e.do(ck, "PUT", "/g/"+slug+"/favorites/"+photos[0], nil), http.StatusGone, "expired")
-	e.expect(t, e.do(nil, "DELETE", "/g/"+slug+"/favorites/"+photos[0], nil), http.StatusGone, "expired")
+	e.expect(t, e.join(t, nil, slug, "ana@example.com"), http.StatusNotFound, "not_found")
+	e.expect(t, e.do(ck, "PUT", "/g/"+slug+"/favorites/"+photos[0], nil), http.StatusNotFound, "not_found")
+	e.expect(t, e.do(nil, "DELETE", "/g/"+slug+"/favorites/"+photos[0], nil), http.StatusNotFound, "not_found")
 }
 
 func TestOwnerFavoritesJSON(t *testing.T) {

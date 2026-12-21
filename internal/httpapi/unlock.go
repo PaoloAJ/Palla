@@ -68,17 +68,16 @@ func (d Deps) unlock(limiter *unlockLimiter) gin.HandlerFunc {
 		case errors.Is(err, gallery.ErrNotFound):
 			d.Client.NotFound(w, r)
 			return
-		case errors.Is(err, gallery.ErrExpired):
-			d.Client.Expired(w, r, g.Title)
-			return
 		default:
 			slog.Error("unlock gallery", "err", err)
 			d.Client.Failed(w)
 			return
 		}
 
-		end, ok := limiter.Begin(clientIP(r), g.ID.String())
+		end, ok := limiter.Begin(clientKey(r), g.ID.String())
 		if !ok {
+			// One attempt comes back every unlockEvery.
+			setRetryAfter(c, unlockEvery)
 			d.Client.Locked(w, r, g.Slug, g.Title, http.StatusTooManyRequests, tooManyAttempts)
 			return
 		}
@@ -96,8 +95,13 @@ func (d Deps) unlock(limiter *unlockLimiter) gin.HandlerFunc {
 			d.Client.Locked(w, r, g.Slug, g.Title, http.StatusUnauthorized, wrongPassword)
 		case errors.Is(err, gallery.ErrNotFound):
 			d.Client.NotFound(w, r)
-		case errors.Is(err, gallery.ErrExpired):
-			d.Client.Expired(w, r, g.Title)
+		case errors.Is(err, gallery.ErrBusy):
+			// Too many checks at once, server-wide. The deferred end gives
+			// the attempt back: the password was never checked.
+			setRetryAfter(c, passwordBusyRetry)
+			d.Client.Locked(w, r, g.Slug, g.Title, http.StatusTooManyRequests, tooManyAttempts)
+		case ctx.Err() != nil:
+			// The client went away while waiting; there is no one to answer.
 		default:
 			slog.Error("check gallery password", "gallery", g.ID, "err", err)
 			d.Client.Failed(w)

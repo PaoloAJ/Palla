@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -12,9 +11,6 @@ import (
 
 	"palla/internal/gallery"
 )
-
-// maxVisitorBody caps the join body; an email is at most 254 bytes.
-const maxVisitorBody = 4 << 10
 
 // visitorFunc returns the visitor this request joined a gallery as: a valid
 // signed cookie for that gallery whose row still exists. A cookie for another
@@ -39,14 +35,31 @@ func (d Deps) visitorFunc(c *gin.Context) func(galleryID uuid.UUID) (uuid.UUID, 
 	}
 }
 
+// visitorKey is the favorites rate-limit key: v|<visitorID> when the request
+// carries a validly signed visitor cookie for the gallery behind :slug,
+// otherwise the client's IP key (the handler then refuses the request
+// anyway). The cookie's signature is enough here; the handler checks that
+// the visitor still exists.
+func (d Deps) visitorKey(c *gin.Context) string {
+	r := c.Request
+	if d.GalleryCookies != nil {
+		if slug := c.Param("slug"); gallery.ValidSlug(slug) {
+			if row, err := d.Q.GetGalleryBySlug(r.Context(), slug); err == nil {
+				if id, ok := d.GalleryCookies.VisitorID(r, row.Gallery.ID); ok {
+					return "v|" + id.String()
+				}
+			}
+		}
+	}
+	return clientKey(r)
+}
+
 // clientError answers a client JSON endpoint for a gallery the visitor can't
 // use, or anything unexpected.
 func clientError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, gallery.ErrNotFound):
 		abortJSON(c, http.StatusNotFound, "not_found")
-	case errors.Is(err, gallery.ErrExpired):
-		abortJSON(c, http.StatusGone, "expired")
 	case errors.Is(err, gallery.ErrLocked):
 		abortJSON(c, http.StatusForbidden, "locked")
 	case errors.Is(err, gallery.ErrInvalid):
@@ -63,11 +76,8 @@ func (d Deps) joinGallery(c *gin.Context) {
 	var req struct {
 		Email string `json:"email"`
 	}
-	// A malformed or oversized body leaves the email empty, which Join refuses
-	// after the gallery checks.
-	body := http.MaxBytesReader(c.Writer, c.Request.Body, maxVisitorBody)
-	if err := json.NewDecoder(body).Decode(&req); err != nil {
-		req.Email = ""
+	if !bindJSON(c, &req, maxJSONBody) {
+		return
 	}
 	ctx := c.Request.Context()
 	g, v, err := d.Galleries.Join(ctx, c.Param("slug"), req.Email, time.Now(), d.viewerGate(c))

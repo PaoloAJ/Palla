@@ -4,7 +4,7 @@ Client photo galleries for photographers, with the originals stored in **your ow
 
 Share a gallery link with a client. They browse a fast photo grid, pick favorites, and download full-resolution photos. You don't pay for gallery storage, because the originals live in your Drive.
 
-> **Status:** milestone 3 done: clients can unlock galleries, pick favorites and download; photographers can manage settings and delete. Hardening and deploy are next.
+> **Status:** milestone 4 done: hardened and deployable. Next: first real deploy on the home server.
 > See [docs/architecture.md](docs/architecture.md).
 
 ## What v1 does
@@ -66,13 +66,17 @@ go test ./...
 cd web && npm test
 ```
 
+Writes only work through `http://localhost:5173`: the Origin check refuses other origins, so opening the API at `http://localhost:8080` gets 403 on unlock, hearts and so on (unless you set `PUBLIC_URL=http://localhost:8080`).
+
 Google setup for dev: create a separate OAuth client ("Palla dev", type Web application) with the redirect URI `http://localhost:5173/auth/google/callback`. Keep the consent screen in Testing mode and add your Google account as a test user. Dev uploads go to a `Palla (dev)` folder in your Drive.
 
-## Production (planned)
+## Running in production
 
-- One-time: `scripts/server-setup.sh` on the Debian server installs Postgres and cloudflared, creates the `palla` user and database, installs the systemd units, and enables the firewall.
-- Deploy from the Mac: `scripts/deploy.sh` builds the web app, cross-compiles the Go binary for Linux, copies it to the server and restarts the service.
-- Config lives in `/etc/palla/palla.env` on the server (see `deploy/palla.env.example`).
+- **One-time:** copy the repo's `deploy/` and `scripts/` to the Debian server and run `sudo LAN_CIDR=192.168.1.0/24 scripts/server-setup.sh`. It installs Postgres and cloudflared, creates the `palla` user and database, installs the systemd units and the nightly backup timer, and enables the firewall. Add `BACKUP_DIR=<path>` to keep dumps somewhere other than `/var/backups/palla`. Then fill in `/etc/palla/palla.env` (see `deploy/palla.env.example`) and set up the tunnel (`deploy/cloudflared.yml.example`).
+- **Deploy** from the Mac: `scripts/deploy.sh <ssh-host> [amd64|arm64]` (or `make deploy HOST=<ssh-host> ARCH=<arch>`). It builds, takes a database backup, swaps the binary in, checks `/healthz` and rolls back to `palla.prev` if it fails.
+- **Backups** run nightly (each dump is named `palla-YYYY-MM-DD-HHMMSS.dump`, so several in one day all stay) into `/var/backups/palla` on the same disk as Postgres, which protects against bad data and mistakes, not a dead disk. Copying them off the machine is optional (see architecture §10). Keep `TOKEN_ENCRYPTION_KEY`, and the rest of `/etc/palla/palla.env`, somewhere other than the backups.
+- **After the first M4 deploy,** run `sudo systemd-run --uid=palla --gid=palla -p EnvironmentFile=/etc/palla/palla.env --pty --wait /usr/local/bin/palla media rebuild [--gallery <id>]` once. It refreshes copies, sizes and capture times of photos uploaded earlier. It needs the env file, which only systemd loads, so don't run it with plain `sudo -u palla`; it refuses to run as root, because the copies it wrote would not be readable by `palla serve`.
+- **Unit files:** `deploy.sh` doesn't refresh them. Re-run `scripts/server-setup.sh` when anything in `deploy/` changes.
 
 ## Configuration
 

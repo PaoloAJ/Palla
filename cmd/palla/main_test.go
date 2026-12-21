@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"palla/internal/db/testdb"
+	"palla/internal/media"
 	"palla/web"
 )
 
@@ -59,7 +60,14 @@ func exitCode(err error) int {
 }
 
 func TestUsage(t *testing.T) {
-	for name, args := range map[string][]string{"no command": nil, "unknown command": {"bogus"}} {
+	for name, args := range map[string][]string{
+		"no command":            nil,
+		"unknown command":       {"bogus"},
+		"media alone":           {"media"},
+		"unknown media command": {"media", "bogus"},
+		"bad gallery id":        {"media", "rebuild", "--gallery", "nope"},
+		"stray argument":        {"media", "rebuild", "extra"},
+	} {
 		var stderr bytes.Buffer
 		cmd := palla(t, t.TempDir(), nil, args...)
 		cmd.Stderr = &stderr
@@ -68,6 +76,82 @@ func TestUsage(t *testing.T) {
 		}
 		if !strings.Contains(stderr.String(), "usage: palla") {
 			t.Errorf("%s: stderr = %q, want usage", name, stderr.String())
+		}
+	}
+}
+
+func TestUsageNamesMediaRebuild(t *testing.T) {
+	var stderr bytes.Buffer
+	cmd := palla(t, t.TempDir(), nil)
+	cmd.Stderr = &stderr
+	_ = cmd.Run()
+	if !strings.Contains(stderr.String(), "media rebuild [--gallery <id>]") {
+		t.Errorf("usage does not name media rebuild: %q", stderr.String())
+	}
+}
+
+// With nothing to rebuild the command reports zeros and exits 0. Each test
+// in the other packages rolls its rows back, so the test database holds no
+// ready photos.
+func TestMediaRebuildEmpty(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	cmd := palla(t, t.TempDir(), validEnv(t), "media", "rebuild", "--gallery", "00000000-0000-4000-8000-000000000001")
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if code := exitCode(cmd.Run()); code != 0 {
+		t.Fatalf("exit code = %d, want 0: %s %s", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "rebuilt 0, missing 0, skipped 0, failed 0") {
+		t.Errorf("no final report: stdout %q, stderr %q", stdout.String(), stderr.String())
+	}
+}
+
+func TestMediaRebuildMissingConfig(t *testing.T) {
+	cmd := palla(t, t.TempDir(), nil, "media", "rebuild")
+	out, err := cmd.CombinedOutput()
+	if code := exitCode(err); code != 1 {
+		t.Errorf("exit code = %d, want 1: %s", code, out)
+	}
+}
+
+func TestMediaRebuildSetupFailurePrintsNoReport(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	cmd := palla(t, t.TempDir(), nil, "media", "rebuild")
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if code := exitCode(cmd.Run()); code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if strings.Contains(stdout.String(), "rebuilt") {
+		t.Errorf("report line printed after a setup failure: %q", stdout.String())
+	}
+}
+
+func TestMediaRebuildRefusesRoot(t *testing.T) {
+	for _, kv := range validEnv(t) {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	old := geteuid
+	geteuid = func() int { return 0 }
+	defer func() { geteuid = old }()
+	if code := mediaRebuild(nil); code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+}
+
+func TestRebuildExitCode(t *testing.T) {
+	for _, tc := range []struct {
+		rep  media.Report
+		err  error
+		want int
+	}{
+		{media.Report{Rebuilt: 3, Missing: 1, Skipped: 2}, nil, 0},
+		{media.Report{Rebuilt: 3, Failed: 1}, nil, 1},
+		{media.Report{}, errors.New("db down"), 1},
+	} {
+		if got := rebuildExitCode(tc.rep, tc.err); got != tc.want {
+			t.Errorf("rebuildExitCode(%+v, %v) = %d, want %d", tc.rep, tc.err, got, tc.want)
 		}
 	}
 }

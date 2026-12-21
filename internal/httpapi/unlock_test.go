@@ -63,7 +63,6 @@ const (
 	wrongText    = "That password isn&#39;t right."
 	limitedText  = "Too many attempts. Try again in a minute."
 	notFoundText = "Gallery not found"
-	expiredText  = "This gallery has expired."
 )
 
 func TestUnlockFlow(t *testing.T) {
@@ -131,7 +130,11 @@ func TestUnlockRateLimit(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		expectPage(t, e.unlock(nil, slug, "wrong-password"), http.StatusUnauthorized, wrongText)
 	}
-	expectPage(t, e.unlock(nil, slug, "wrong-password"), http.StatusTooManyRequests, lockedText, limitedText)
+	limited := e.unlock(nil, slug, "wrong-password")
+	expectPage(t, limited, http.StatusTooManyRequests, lockedText, limitedText)
+	if got := limited.Header().Get("Retry-After"); got != "12" {
+		t.Errorf("Retry-After = %q, want 12", got)
+	}
 	rec := e.unlock(nil, slug, galleryPassword)
 	expectPage(t, rec, http.StatusTooManyRequests, limitedText)
 	if len(rec.Result().Cookies()) != 0 {
@@ -140,7 +143,7 @@ func TestUnlockRateLimit(t *testing.T) {
 
 	// The limit is per IP and gallery.
 	expectPage(t, e.unlock(nil, slug2, "wrong-password"), http.StatusUnauthorized, wrongText)
-	expectPage(t, e.unlock(nil, slug, "wrong-password", "CF-Connecting-IP", "203.0.113.9"), http.StatusUnauthorized, wrongText)
+	expectPage(t, e.unlock(nil, slug, "wrong-password", "RemoteAddr", "203.0.113.9:4000"), http.StatusUnauthorized, wrongText)
 }
 
 // Only wrong passwords count against the limit: a visitor who unlocks again
@@ -181,7 +184,10 @@ func TestUnlockExpiredAndUnknown(t *testing.T) {
 
 	e.setGallery(t, id, "expires_at = now() - interval '1 day'")
 	rec := e.unlock(nil, slug, galleryPassword)
-	expectPage(t, rec, http.StatusGone, "<h1>Wedding</h1>", expiredText)
+	expectPage(t, rec, http.StatusNotFound, notFoundText)
+	if strings.Contains(rec.Body.String(), "Wedding") {
+		t.Errorf("expired gallery's title leaks into the page\n%s", rec.Body)
+	}
 	if len(rec.Result().Cookies()) != 0 {
 		t.Errorf("expired gallery set cookies %v", rec.Header()["Set-Cookie"])
 	}

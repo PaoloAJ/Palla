@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,9 @@ import (
 	"palla/internal/media"
 )
 
+// testPublicURL is the PUBLIC_URL the test server runs with.
+var testPublicURL = &url.URL{Scheme: "http", Host: "localhost:5173"}
+
 var jpegBody = []byte{0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3}
 
 type env struct {
@@ -39,6 +43,8 @@ type env struct {
 	store   *media.Store
 	revoker *fakeRevoker
 	login   func(sub string, withRoot bool) *http.Cookie
+	// clock drives the rate limiters.
+	clock *fakeClock
 }
 
 func newEnv(t *testing.T) *env {
@@ -74,7 +80,8 @@ func newEnv(t *testing.T) *env {
 		}
 		return rec.Result().Cookies()[0]
 	}
-	e := &env{drive: drive, tokens: tokens, tx: tx, q: q, store: store, revoker: &fakeRevoker{}, login: login}
+	clock := &fakeClock{t: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)}
+	e := &env{drive: drive, tokens: tokens, tx: tx, q: q, store: store, revoker: &fakeRevoker{}, login: login, clock: clock}
 	e.owner = login("owner", true)
 	e.other = login("other", false)
 	e.ownerID = ownerID
@@ -86,16 +93,38 @@ func newEnv(t *testing.T) *env {
 	}
 	cookies := &auth.GalleryCookies{Key: []byte("0123456789abcdef0123456789abcdef")}
 	accounts := &account.Service{Q: q, Revoker: e.revoker, Media: store}
-	e.h = New(Deps{Q: q, Sessions: s, Galleries: svc, Client: pages, GalleryCookies: cookies, Accounts: accounts})
+	signIn := &google.SignIn{OAuth: google.NewOAuthConfig("id", "secret", testPublicURL.String())}
+	e.h = New(Deps{Q: q, Sessions: s, SignIn: signIn, Galleries: svc, Client: pages, GalleryCookies: cookies, Accounts: accounts,
+		PublicURL: testPublicURL, limitClock: clock.now})
 	return e
 }
 
+// do sends a request; a request with a body is JSON unless hdr says otherwise.
 func (e *env) do(c *http.Cookie, method, path string, body []byte, hdr ...string) *httptest.ResponseRecorder {
+	if len(body) > 0 {
+		hdr = append([]string{"Content-Type", "application/json"}, hdr...)
+	}
+	return e.doRaw(c, method, path, body, hdr...)
+}
+
+// doRaw sends a request with the headers given, plus the site's Origin on
+// writes unless hdr sets its own. The pseudo-header "RemoteAddr" sets the
+// address the request comes from.
+func (e *env) doRaw(c *http.Cookie, method, path string, body []byte, hdr ...string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	if c != nil {
 		req.AddCookie(c)
 	}
+	switch method {
+	case "POST", "PUT", "PATCH", "DELETE":
+		// A browser sends its own origin; hdr can replace or blank it.
+		req.Header.Set("Origin", testPublicURL.String())
+	}
 	for i := 0; i+1 < len(hdr); i += 2 {
+		if hdr[i] == "RemoteAddr" {
+			req.RemoteAddr = hdr[i+1]
+			continue
+		}
 		req.Header.Set(hdr[i], hdr[i+1])
 	}
 	rec := httptest.NewRecorder()
@@ -191,8 +220,7 @@ func TestGalleryFlowOverHTTP(t *testing.T) {
 	}
 
 	rec = e.do(e.owner, "POST", "/api/galleries/"+g.ID+"/photos",
-		[]byte(`{"filename":"a.jpg","mime":"image/jpeg","bytes":1000,"width":400,"height":300,"takenAt":"2024-05-01T10:00:00Z"}`),
-		"Origin", "https://palla.example")
+		[]byte(`{"filename":"a.jpg","mime":"image/jpeg","bytes":1000,"width":400,"height":300,"takenAt":"2024-05-01T10:00:00Z"}`))
 	e.expect(t, rec, http.StatusCreated, "")
 	var reg struct {
 		PhotoID   string `json:"photoId"`
@@ -208,7 +236,7 @@ func TestGalleryFlowOverHTTP(t *testing.T) {
 		t.Fatalf("register keys = %s", rec.Body)
 	}
 	e.drive.Mu.Lock()
-	if len(e.drive.Sessions) != 1 || e.drive.Sessions[0].Origin != "https://palla.example" {
+	if len(e.drive.Sessions) != 1 || e.drive.Sessions[0].Origin != testPublicURL.String() {
 		t.Errorf("sessions = %+v", e.drive.Sessions)
 	}
 	e.drive.Files = map[string]google.FileInfo{"file-1": {ID: "file-1", Size: 1000, Parents: []string{e.drive.Sessions[0].ParentID}}}
@@ -336,6 +364,7 @@ func TestForeignIDsAre404(t *testing.T) {
 
 func TestErrorCodes(t *testing.T) {
 	e := newEnv(t)
+	logs := quietLogs(t)
 	for _, r := range []struct{ method, path string }{
 		{"GET", "/api/galleries"}, {"POST", "/api/galleries"}, {"GET", "/api/galleries/x"},
 		{"POST", "/api/galleries/x/photos"}, {"PUT", "/api/photos/x/sizes/s"},
@@ -382,6 +411,9 @@ func TestErrorCodes(t *testing.T) {
 	e.drive.StartErr = http.ErrHandlerTimeout
 	e.drive.Mu.Unlock()
 	e.expect(t, e.do(e.owner, "POST", "/api/galleries/"+g.ID+"/photos", []byte(registerBody)), http.StatusBadGateway, "google_unavailable")
+	if !strings.Contains(logs.String(), "Handler timeout") {
+		t.Errorf("an unexpected Drive error was not logged: %q", logs)
+	}
 }
 
 func TestDevRouteGone(t *testing.T) {
@@ -522,4 +554,32 @@ func TestGetGalleryIncludesMissingWithStatus(t *testing.T) {
 	if status[ready] != "ready" || status[missing] != "missing" {
 		t.Errorf("statuses = %v", status)
 	}
+}
+
+func TestRecheckPhotoRoute(t *testing.T) {
+	e := newEnv(t)
+	g := e.createGallery(t)
+	id := e.dbPhoto(t, g.ID, "missing")
+	path := "/api/photos/" + id + "/recheck"
+
+	e.expect(t, e.do(e.other, "POST", path, nil), http.StatusNotFound, "not_found")
+	e.expect(t, e.do(e.owner, "POST", "/api/photos/nope/recheck", nil), http.StatusBadRequest, "invalid_request")
+
+	// Drive has no such file: still missing.
+	rec := e.do(e.owner, "POST", path, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"missing"`) {
+		t.Fatalf("absent: %d %s", rec.Code, rec.Body)
+	}
+	// Check again once it is back (a second photo, since the first was just checked).
+	id2 := e.dbPhoto(t, g.ID, "missing")
+	e.drive.Mu.Lock()
+	e.drive.Files = map[string]google.FileInfo{e.drivePhotoFile(t, id2): {ID: "x"}}
+	e.drive.Mu.Unlock()
+	rec = e.do(e.owner, "POST", "/api/photos/"+id2+"/recheck", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"ready"`) {
+		t.Fatalf("present: %d %s", rec.Code, rec.Body)
+	}
+
+	e.tokens.Err = google.ErrReconnect
+	e.expect(t, e.do(e.owner, "POST", path, nil), http.StatusConflict, "reconnect_required")
 }

@@ -1,0 +1,17 @@
+[Unit]
+Description=Palla nightly database dump
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=palla
+Group=palla
+# A different directory is set by scripts/server-setup.sh in a drop-in,
+# palla-backup.service.d/target.conf, which repeats both lines below.
+Environment=BACKUP_DIR=/var/backups/palla
+ReadWritePaths=/var/backups/palla
+ExecStart=/usr/local/lib/palla/backup.sh
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

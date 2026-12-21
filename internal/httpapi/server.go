@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -28,6 +29,11 @@ type Deps struct {
 	Client    *clientpage.Pages
 	// GalleryCookies is required whenever Client is set.
 	GalleryCookies *auth.GalleryCookies
+	// PublicURL is the site's address; writes must come from its origin.
+	PublicURL *url.URL
+
+	// limitClock drives the rate limiters; nil means time.Now.
+	limitClock func() time.Time
 }
 
 // New returns the root handler.
@@ -35,6 +41,8 @@ func New(d Deps) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
 	engine.Use(recoverJSON())
+	engine.Use(securityHeaders())
+	engine.Use(originCheck(d.PublicURL, isUnlock, d.refuseOrigin))
 	engine.HandleMethodNotAllowed = true
 
 	healthz := func(c *gin.Context) {
@@ -43,13 +51,25 @@ func New(d Deps) http.Handler {
 	engine.GET("/healthz", healthz)
 	engine.HEAD("/healthz", healthz) // uptime monitors often probe with HEAD
 
+	// Rate limits are per client IP key (favorites: per visitor). They run
+	// before the session lookup and the handler.
+	now := d.limitClock
+	if now == nil {
+		now = time.Now
+	}
+	limit := func(every time.Duration, burst int) *keyedLimiter {
+		return &keyedLimiter{every: every, burst: burst, idle: limitIdle, now: now}
+	}
+
 	// Photographer sign-in. The handlers are plain net/http functions, so the
 	// google package doesn't depend on Gin.
 	authGroup := engine.Group("/auth")
 	authGroup.POST("/logout", d.logout)
 	if d.SignIn != nil {
-		authGroup.GET("/google", gin.WrapF(d.SignIn.Start))
-		authGroup.GET("/google/callback", gin.WrapF(d.SignIn.Callback))
+		// Separate buckets, so a sign-in (start, then callback) costs one
+		// token from each.
+		authGroup.GET("/google", rateLimit(limit(signInEvery, signInBurst), d.refuseTooMany), gin.WrapF(d.SignIn.Start))
+		authGroup.GET("/google/callback", rateLimit(limit(signInEvery, signInBurst), d.refuseTooMany), gin.WrapF(d.SignIn.Callback))
 	}
 
 	// Everything under /api needs a signed-in photographer.
@@ -61,11 +81,13 @@ func New(d Deps) http.Handler {
 	api.GET("/galleries/:id", d.getGallery)
 	api.PATCH("/galleries/:id", d.patchGallery)
 	api.DELETE("/galleries/:id", d.deleteGallery)
+	api.POST("/galleries/:id/link", d.newGalleryLink)
 	api.GET("/galleries/:id/favorites", d.galleryFavorites)
 	api.POST("/galleries/:id/photos", d.registerPhoto)
 	api.PUT("/photos/:id/sizes/:size", d.putSize)
 	api.POST("/photos/:id/complete", d.completePhoto)
 	api.DELETE("/photos/:id", d.deletePhoto)
+	api.POST("/photos/:id/recheck", d.recheckPhoto)
 
 	// Web-sized copies sit outside /api so <img> tags can use them. Owners see
 	// their own ready photos; anyone else, including a request with an invalid
@@ -76,29 +98,43 @@ func New(d Deps) http.Handler {
 	// Client gallery pages, rendered on the server. The owner's session lets
 	// them past their own gallery's password.
 	if d.Client != nil {
-		client := engine.Group("/g/:slug", optionalUser(d.Sessions))
-		client.GET("", d.galleryPage)
-		client.HEAD("", d.galleryPage)
-		client.POST("/unlock", d.unlock(newUnlockLimiter(time.Now)))
-		client.GET("/unlock", d.unlockGet)
-		client.HEAD("/unlock", d.unlockGet)
-		// JSON endpoints for the gallery page's script.
-		client.POST("/visitor", d.joinGallery)
-		client.PUT("/favorites/:photoId", d.setFavorite(true))
-		client.DELETE("/favorites/:photoId", d.setFavorite(false))
+		viewer := optionalUser(d.Sessions)
+		client := engine.Group("/g/:slug")
+		client.GET("", viewer, d.galleryPage)
+		client.HEAD("", viewer, d.galleryPage)
+		client.POST("/unlock", viewer, d.unlock(newUnlockLimiter(now)))
+		client.GET("/unlock", viewer, d.unlockGet)
+		client.HEAD("/unlock", viewer, d.unlockGet)
+		// JSON endpoints for the gallery page's script. Joins are keyed by
+		// IP. Favorites are keyed by visitor, so guests sharing a venue's IP
+		// don't share a bucket, and then capped per IP, so minting visitors
+		// doesn't multiply the limit. The visitor check runs first: a toggle
+		// it refuses costs the IP nothing.
+		client.POST("/visitor", rateLimit(limit(joinEvery, joinBurst), refuseJSON), viewer, d.joinGallery)
+		perVisitor := rateLimitBy(limit(favoriteEvery, favoriteBurst), d.visitorKey, refuseJSON)
+		perIP := rateLimit(limit(favoriteIPEvery, favoriteIPBurst), refuseJSON)
+		client.PUT("/favorites/:photoId", perVisitor, perIP, viewer, d.setFavorite(true))
+		client.DELETE("/favorites/:photoId", perVisitor, perIP, viewer, d.setFavorite(false))
 	}
 
 	// Original files. Pages a browser navigates to, so refusals are HTML.
 	if d.Client != nil {
-		dl := engine.Group("/dl", optionalUser(d.Sessions))
-		dl.GET("/photo/:photoId", d.downloadPhoto)
-		dl.GET("/gallery/:file", d.downloadGallery)
+		viewer := optionalUser(d.Sessions)
+		dl := engine.Group("/dl")
+		dl.GET("/photo/:photoId", rateLimit(limit(photoDLEvery, photoDLBurst), d.refuseTooMany), viewer, d.downloadPhoto)
+		// The gate comes first, so a zip refused for being a third at once
+		// costs no token.
+		dl.GET("/gallery/:file", zipLimit(&zipGate{max: zipsAtOnce}, d.refuseTooMany),
+			rateLimit(limit(zipEvery, zipBurst), d.refuseTooMany), viewer, d.downloadGallery)
+		// A HEAD would fetch from Drive for nothing.
+		dl.HEAD("/photo/:photoId", d.dlHead)
+		dl.HEAD("/gallery/:file", d.dlHead)
 	}
 
 	engine.NoMethod(func(c *gin.Context) {
 		abortJSON(c, http.StatusMethodNotAllowed, "method_not_allowed")
 	})
-	engine.NoRoute(spa(d.Web))
+	engine.NoRoute(spa(d.Web, d.Client))
 	return engine
 }
 
@@ -125,4 +161,33 @@ func (d Deps) logout(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+const tooManyRequests = "Too many requests. Try again in a minute."
+
+// refuseTooMany answers a rate-limited page request (/dl, /auth).
+func (d Deps) refuseTooMany(c *gin.Context, retryAfter time.Duration) {
+	setRetryAfter(c, retryAfter)
+	if d.Client == nil {
+		c.String(http.StatusTooManyRequests, tooManyRequests)
+		return
+	}
+	d.Client.Message(c.Writer, c.Request, http.StatusTooManyRequests, "", "Slow down", tooManyRequests)
+}
+
+// refuseJSON answers a rate-limited JSON request.
+func refuseJSON(c *gin.Context, retryAfter time.Duration) {
+	setRetryAfter(c, retryAfter)
+	abortJSON(c, http.StatusTooManyRequests, "rate_limited")
+}
+
+func isUnlock(c *gin.Context) bool { return c.FullPath() == "/g/:slug/unlock" }
+
+// refuseOrigin answers a cross-site unlock POST with a page.
+func (d Deps) refuseOrigin(c *gin.Context) {
+	if d.Client == nil {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "bad_origin"})
+		return
+	}
+	d.Client.Message(c.Writer, c.Request, http.StatusForbidden, c.Param("slug"), "Request refused", "This request came from another site.")
 }

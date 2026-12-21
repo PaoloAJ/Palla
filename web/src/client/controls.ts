@@ -1,7 +1,5 @@
 import { setTheme, storedTheme, type Theme } from '../shared/theme'
 
-export const VIEW_KEY = 'palla.view'
-
 type Choice = { label: string; value: string }
 
 // Two buttons separated by a slash, one of them aria-pressed. Shares the
@@ -58,11 +56,17 @@ function applySizes(root: HTMLElement): void {
   }
 }
 
-export function mountViewControl(
-  container: HTMLElement,
-  root: HTMLElement = document.documentElement,
-  storage?: Pick<Storage, 'getItem' | 'setItem'>,
-): void {
+// The server reads this cookie to size the first photos for the chosen view.
+function rememberView(doc: Document, view: string): void {
+  try {
+    const secure = doc.defaultView?.location.protocol === 'https:' ? '; Secure' : ''
+    doc.cookie = `palla_view=${view}; Path=/g; Max-Age=31536000; SameSite=Lax${secure}`
+  } catch {
+    // cookies refused: the choice lasts for this visit only
+  }
+}
+
+export function mountViewControl(container: HTMLElement, root: HTMLElement = document.documentElement): void {
   // The head script may already have made the page a reel.
   applySizes(root)
   mountToggle(
@@ -76,15 +80,13 @@ export function mountViewControl(
       if (v === 'reel') root.dataset.view = 'reel'
       else delete root.dataset.view
       applySizes(root)
-      try {
-        ;(storage ?? sessionStorage).setItem(VIEW_KEY, v)
-      } catch {
-        // storage unavailable: the choice lasts for this visit only
-      }
+      rememberView(root.ownerDocument, v)
     },
   )
 }
 
+// The favorites filter is already in #controls from the server, so the
+// controls are appended after it: Favorites, Grid/Reel, theme.
 // Locked, expired and not-found pages load this script without a #controls
 // slot; only the open gallery has one.
 export function mountControls(doc: Document = document): void {

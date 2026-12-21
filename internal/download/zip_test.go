@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // contents opens each file with the bytes stored under its Key.
@@ -174,5 +176,68 @@ func TestZipFilename(t *testing.T) {
 		if got := ZipFilename(title); got != want {
 			t.Errorf("ZipFilename(%q) = %q, want %q", title, got, want)
 		}
+	}
+}
+
+func TestZipWritesWallClockOnly(t *testing.T) {
+	var buf bytes.Buffer
+	mod := time.Date(2026, 12, 18, 14, 3, 22, 0, time.UTC)
+	files := []File{{Name: "a.jpg", Modified: mod, Key: "a"}}
+	if _, err := Zip(context.Background(), &buf, files, contents(map[string]string{"a": "A"})); err != nil {
+		t.Fatal(err)
+	}
+	e := readZip(t, buf.Bytes())[0]
+	d, tm := e.ModifiedDate, e.ModifiedTime
+	got := fmt.Sprintf("%04d-%02d-%02d %02d:%02d:%02d", 1980+int(d>>9), d>>5&15, d&31, tm>>11, tm>>5&63, (tm&31)*2)
+	if got != "2026-12-18 14:03:22" {
+		t.Errorf("DOS time = %s, want 2026-12-18 14:03:22", got)
+	}
+	// Walk the extra field blocks: 0x5455 is the extended timestamp.
+	for x := e.Extra; len(x) >= 4; {
+		id, n := int(x[0])|int(x[1])<<8, int(x[2])|int(x[3])<<8
+		if id == 0x5455 {
+			t.Errorf("entry has an extended timestamp block")
+		}
+		if 4+n > len(x) {
+			break
+		}
+		x = x[4+n:]
+	}
+}
+
+func TestSafeNameEdgeCases(t *testing.T) {
+	if got := SafeName("..", "fb"); got != "fb" {
+		t.Errorf(`".." = %q, want fallback`, got)
+	}
+	if got := SafeName("a/b\\c.jpg", "fb"); strings.ContainsAny(got, `/\`) || got == "fb" {
+		t.Errorf("separators kept: %q", got)
+	}
+	long := strings.Repeat("é", 150) // 300 bytes
+	got := SafeName(long+".jpg", "fb")
+	if len(got) > 200 || !utf8.ValidString(got) {
+		t.Errorf("long name: %d bytes, valid=%v", len(got), utf8.ValidString(got))
+	}
+	if got := SafeName("a\x00b\x1f\n.jpg", "fb"); strings.ContainsFunc(got, unicode.IsControl) || !strings.HasSuffix(got, ".jpg") {
+		t.Errorf("control chars kept: %q", got)
+	}
+	for _, name := range []string{"CON.jpg", "con", "NUL.tar.gz", "lpt1.png", "COM9.jpg"} {
+		got := SafeName(name, "fb")
+		stem := strings.ToUpper(strings.SplitN(got, ".", 2)[0])
+		for _, r := range []string{"CON", "NUL", "PRN", "AUX", "COM9", "LPT1"} {
+			if stem == r {
+				t.Errorf("%q → %q is a reserved Windows name", name, got)
+			}
+		}
+		if !strings.Contains(strings.ToLower(got), strings.ToLower(strings.SplitN(name, ".", 2)[0])) {
+			t.Errorf("%q → %q lost the name", name, got)
+		}
+	}
+	for _, name := range []string{". . .", "   ", "...", " . "} {
+		if got := SafeName(name, "fb"); got != "fb" {
+			t.Errorf("%q = %q, want fallback", name, got)
+		}
+	}
+	if got := SafeName("photo. ", "fb"); strings.HasSuffix(got, ".") || strings.HasSuffix(got, " ") {
+		t.Errorf("trailing dot or space kept: %q", got)
 	}
 }

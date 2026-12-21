@@ -126,8 +126,7 @@ func (d Deps) createGallery(c *gin.Context) {
 	var req struct {
 		Title string `json:"title"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		abortJSON(c, http.StatusBadRequest, "invalid_request")
+	if !bindJSON(c, &req, maxJSONBody) {
 		return
 	}
 	g, err := d.Galleries.Create(c.Request.Context(), currentUser(c), req.Title)
@@ -167,8 +166,7 @@ func (d Deps) patchGallery(c *gin.Context) {
 		return
 	}
 	var patch gallery.SettingsPatch
-	if err := decodeStrict(c.Request.Body, &patch); err != nil {
-		abortJSON(c, http.StatusBadRequest, "invalid_request")
+	if !bindJSON(c, &patch, maxJSONBody) {
 		return
 	}
 	g, err := d.Galleries.UpdateSettings(c.Request.Context(), currentUser(c), id, patch)
@@ -176,6 +174,11 @@ func (d Deps) patchGallery(c *gin.Context) {
 		localError(c, err)
 		return
 	}
+	d.respondGallery(c, g)
+}
+
+// respondGallery answers 200 with g as the dashboard shows it.
+func (d Deps) respondGallery(c *gin.Context, g db.Gallery) {
 	_, photos, err := d.Galleries.Get(c.Request.Context(), g.OwnerID, g.ID)
 	if err != nil {
 		localError(c, err)
@@ -188,6 +191,21 @@ func (d Deps) patchGallery(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, toGallery(g, ready, g.CoverPhotoID))
+}
+
+// newGalleryLink serves POST /api/galleries/:id/link: it gives the gallery a
+// new slug and returns the gallery. The old link answers not found at once.
+func (d Deps) newGalleryLink(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	g, err := d.Galleries.NewLink(c.Request.Context(), currentUser(c), id)
+	if err != nil {
+		localError(c, err)
+		return
+	}
+	d.respondGallery(c, g)
 }
 
 type favoritePhotoJSON struct {
@@ -237,8 +255,7 @@ func (d Deps) registerPhoto(c *gin.Context) {
 		Height   int32   `json:"height"`
 		TakenAt  *string `json:"takenAt"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		abortJSON(c, http.StatusBadRequest, "invalid_request")
+	if !bindJSON(c, &req, maxJSONBody) {
 		return
 	}
 	in := gallery.PhotoInput{Filename: req.Filename, Mime: req.Mime, Bytes: req.Bytes, Width: req.Width, Height: req.Height}
@@ -284,7 +301,10 @@ func (d Deps) completePhoto(c *gin.Context) {
 	var req struct {
 		DriveFileID string `json:"driveFileId"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil || req.DriveFileID == "" {
+	if !bindJSON(c, &req, maxJSONBody) {
+		return
+	}
+	if req.DriveFileID == "" {
 		abortJSON(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
@@ -362,4 +382,18 @@ func (d Deps) deleteGallery(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// recheckPhoto looks again for a missing photo's original in Drive.
+func (d Deps) recheckPhoto(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	p, err := d.Galleries.RecheckPhoto(c.Request.Context(), currentUser(c), id)
+	if err != nil {
+		driveError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toPhoto(p))
 }

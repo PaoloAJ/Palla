@@ -65,6 +65,17 @@ func (q *Queries) DeleteGallery(ctx context.Context, arg DeleteGalleryParams) (i
 	return result.RowsAffected(), nil
 }
 
+const galleryExists = `-- name: GalleryExists :one
+SELECT EXISTS (SELECT 1 FROM galleries WHERE id = $1)
+`
+
+func (q *Queries) GalleryExists(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, galleryExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const getGallery = `-- name: GetGallery :one
 SELECT id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at FROM galleries WHERE id = $1 AND owner_id = $2
 `
@@ -214,30 +225,77 @@ func (q *Queries) ListGalleryIDsByOwner(ctx context.Context, ownerID uuid.UUID) 
 	return items, nil
 }
 
+const rotateGallerySlug = `-- name: RotateGallerySlug :one
+UPDATE galleries SET slug = $3 WHERE id = $1 AND owner_id = $2 RETURNING id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at
+`
+
+type RotateGallerySlugParams struct {
+	ID      uuid.UUID
+	OwnerID uuid.UUID
+	Slug    string
+}
+
+func (q *Queries) RotateGallerySlug(ctx context.Context, arg RotateGallerySlugParams) (Gallery, error) {
+	row := q.db.QueryRow(ctx, rotateGallerySlug, arg.ID, arg.OwnerID, arg.Slug)
+	var i Gallery
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Slug,
+		&i.Title,
+		&i.DriveFolderID,
+		&i.PasswordHash,
+		&i.Downloads,
+		&i.ExpiresAt,
+		&i.CoverPhotoID,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const updateGallerySettings = `-- name: UpdateGallerySettings :one
 UPDATE galleries
-SET password_hash = $3, downloads = $4, expires_at = $5, cover_photo_id = $6
-WHERE id = $1 AND owner_id = $2
+SET password_hash  = CASE WHEN $1::bool THEN $2 ELSE password_hash END,
+    downloads      = CASE WHEN $3::bool THEN $4::bool ELSE downloads END,
+    expires_at     = CASE WHEN $5::bool THEN $6 ELSE expires_at END,
+    cover_photo_id = CASE WHEN $7::bool THEN $8 ELSE cover_photo_id END,
+    -- SET reads the old row, so this tests the expiry as it was before the
+    -- patch: a gallery that had expired gets the new slug, atomically.
+    slug           = CASE WHEN $9::text IS NOT NULL AND expires_at IS NOT NULL AND expires_at <= $10::timestamptz
+                          THEN $9::text ELSE slug END
+WHERE id = $11 AND owner_id = $12
 RETURNING id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at
 `
 
 type UpdateGallerySettingsParams struct {
+	SetPassword  bool
+	PasswordHash *string
+	SetDownloads bool
+	Downloads    bool
+	SetExpiresAt bool
+	ExpiresAt    *time.Time
+	SetCover     bool
+	CoverPhotoID *uuid.UUID
+	NewSlug      *string
+	Now          time.Time
 	ID           uuid.UUID
 	OwnerID      uuid.UUID
-	PasswordHash *string
-	Downloads    bool
-	ExpiresAt    *time.Time
-	CoverPhotoID *uuid.UUID
 }
 
 func (q *Queries) UpdateGallerySettings(ctx context.Context, arg UpdateGallerySettingsParams) (Gallery, error) {
 	row := q.db.QueryRow(ctx, updateGallerySettings,
+		arg.SetPassword,
+		arg.PasswordHash,
+		arg.SetDownloads,
+		arg.Downloads,
+		arg.SetExpiresAt,
+		arg.ExpiresAt,
+		arg.SetCover,
+		arg.CoverPhotoID,
+		arg.NewSlug,
+		arg.Now,
 		arg.ID,
 		arg.OwnerID,
-		arg.PasswordHash,
-		arg.Downloads,
-		arg.ExpiresAt,
-		arg.CoverPhotoID,
 	)
 	var i Gallery
 	err := row.Scan(

@@ -9,11 +9,22 @@ export function fitWithin(w: number, h: number, longEdge: number): { width: numb
   return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) }
 }
 
+// The camera's wall clock, as the same digits with a Z. EXIF DateTimeOriginal
+// has no zone, so converting it through a Date would shift it by the browser's
+// offset. The server stores it as if it were UTC; any trailing offset is ignored.
 async function readTakenAt(file: File): Promise<string | null> {
   try {
-    const exif = await exifr.parse(file, ['DateTimeOriginal'])
-    const d = exif?.DateTimeOriginal
-    return d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString() : null
+    const exif = await exifr.parse(file, { pick: ['DateTimeOriginal'], reviveValues: false })
+    const raw = exif?.DateTimeOriginal
+    if (typeof raw !== 'string') return null
+    const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(raw.trim())
+    if (!m) return null
+    const [y, mo, d, h, mi, s] = m.slice(1).map(Number)
+    // Round-trip through UTC to reject impossible values like month 13 or 0000:00:00.
+    const check = new Date(Date.UTC(y, mo - 1, d, h, mi, s))
+    if (y < 1 || check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d ||
+        check.getUTCHours() !== h || check.getUTCMinutes() !== mi || check.getUTCSeconds() !== s) return null
+    return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`
   } catch {
     return null
   }
