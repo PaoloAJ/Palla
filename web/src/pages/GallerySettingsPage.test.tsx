@@ -17,6 +17,7 @@ function stub(gallery = base, patched: Record<string, unknown> = {}) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === 'PATCH') return new Response(JSON.stringify({ ...gallery, ...patched }), { status: 200 })
     if (init?.method === 'DELETE') return new Response(null, { status: 204 })
+    if (init?.method === 'POST' && url.endsWith('/link')) return new Response(JSON.stringify({ ...gallery, slug: 'newslug12345' }), { status: 200 })
     return new Response(JSON.stringify({ gallery, photos }), { status: 200 })
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -186,5 +187,34 @@ describe('GallerySettingsPage', () => {
     )
     expect(await screen.findByText("Couldn't load this gallery.")).toBeInTheDocument()
     expect(screen.queryByText('Loading…')).toBeNull()
+  })
+
+  it('make a new link replaces the shown URL', async () => {
+    const f = stub({ ...base, slug: 'oldslug12345' })
+    await renderPage()
+    expect(screen.getByText('The current link stops working right away.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /\/g\/oldslug12345/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Make a new link' }))
+    expect(await screen.findByRole('link', { name: /\/g\/newslug12345/ })).toHaveAttribute('href', '/g/newslug12345')
+    expect(screen.queryByRole('link', { name: /oldslug12345/ })).not.toBeInTheDocument()
+    const post = f.mock.calls.find((c) => c[1]?.method === 'POST')!
+    expect(post[0]).toBe('/api/galleries/g1/link')
+  })
+
+  it('make a new link is disabled while saving', async () => {
+    let finish: (r: Response) => void = () => {}
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Promise<Response>((resolve) => (finish = resolve))
+      return Promise.resolve(new Response(JSON.stringify({ gallery: base, photos }), { status: 200 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await renderPage()
+    const button = screen.getByRole('button', { name: 'Make a new link' })
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    fireEvent.click(button)
+    expect(fetchMock.mock.calls.filter((c) => c[1]?.method === 'POST')).toHaveLength(1)
+    finish(new Response(JSON.stringify({ ...base, slug: 'newslug12345' }), { status: 200 }))
+    await waitFor(() => expect(button).toBeEnabled())
   })
 })

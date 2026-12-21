@@ -361,6 +361,25 @@ describe('gallery page restyle', () => {
     expect(screen.getByRole('link', { name: /\/g\/abc123def456/ })).toHaveAttribute('href', '/g/abc123def456')
   })
 
+  it('expired gallery shows the expired note instead of the link', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: '2020-01-01T00:00:00Z' },
+            photos: [photo('p1', 'a.jpg', 3000, 2000)],
+          }),
+          { status: 200 },
+        ),
+      ),
+    )
+    await renderPage()
+    expect(screen.getByText('Expired. Clients see Not found. Set a new date and make a new link in Settings.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /\/g\/abc123def456/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument()
+  })
+
   it('photos sit in the justified grid', async () => {
     stubSlugGallery()
     await renderPage()

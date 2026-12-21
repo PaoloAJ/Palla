@@ -83,9 +83,20 @@ func (s *Service) UpdateSettings(ctx context.Context, ownerID, galleryID uuid.UU
 		arg.SetDownloads = true
 		arg.Downloads = *p.Downloads.Value
 	}
+	arg.Now = s.now()
 	if p.ExpiresAt.Set {
 		arg.SetExpiresAt = true
 		arg.ExpiresAt = p.ExpiresAt.Value
+		// Pushing an expiry out, or clearing it, may revive a gallery that has
+		// expired. The old link never serves again, so the query swaps in a new
+		// slug if the gallery had expired before this change.
+		if t := p.ExpiresAt.Value; t == nil || t.After(arg.Now) {
+			slug, err := newSlug()
+			if err != nil {
+				return db.Gallery{}, err
+			}
+			arg.NewSlug = &slug
+		}
 	}
 	if p.CoverPhotoID.Set {
 		arg.SetCover = true

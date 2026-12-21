@@ -16,8 +16,7 @@ import (
 )
 
 var (
-	ErrExpired = errors.New("gallery: expired")
-	ErrLocked  = errors.New("gallery: password required")
+	ErrLocked = errors.New("gallery: password required")
 	// ErrBusy means every password-check slot stayed taken for the whole wait.
 	ErrBusy = errors.New("gallery: too many password checks at once")
 )
@@ -35,8 +34,8 @@ func locked(g db.Gallery, gate Gate) bool {
 	return g.PasswordHash != nil && (gate == nil || !gate(g))
 }
 
-// PublicView is what a visitor sees of a gallery. For ErrExpired and
-// ErrLocked only Gallery and OwnerName are filled.
+// PublicView is what a visitor sees of a gallery. For ErrLocked only Gallery
+// and OwnerName are filled.
 type PublicView struct {
 	Gallery   db.Gallery
 	OwnerName string
@@ -62,12 +61,13 @@ func expired(expiresAt *time.Time, now time.Time) bool {
 }
 
 // PublicGallery returns the gallery behind a share slug. An unknown or
-// malformed slug is ErrNotFound; an expired gallery is ErrExpired (which wins
-// over ErrLocked) and a password-protected one the gate refuses is ErrLocked.
+// malformed slug is ErrNotFound, and so is an expired gallery: it looks the
+// same as one that never existed. A password-protected one the gate refuses is
+// ErrLocked.
 func (s *Service) PublicGallery(ctx context.Context, slug string, now time.Time, gate Gate) (PublicView, error) {
 	row, err := s.gallery(ctx, slug, now, gate)
 	view := PublicView{Gallery: row.Gallery, OwnerName: row.OwnerName}
-	if errors.Is(err, ErrExpired) || errors.Is(err, ErrLocked) {
+	if errors.Is(err, ErrLocked) {
 		return view, err
 	}
 	if err != nil {
@@ -148,7 +148,7 @@ func (s *Service) passwordSlot(ctx context.Context) (release func(), err error) 
 
 // CheckGalleryPassword checks a visitor's password for the gallery behind
 // slug and returns the gallery when it matches. An unknown slug is
-// ErrNotFound, an expired gallery ErrExpired, and a wrong password, or a
+// ErrNotFound, as is an expired gallery, and a wrong password, or a
 // gallery without one, ErrInvalid. The Argon2 check waits for one of
 // PasswordSlots; ErrBusy, or ctx's error, means it never ran.
 func (s *Service) CheckGalleryPassword(ctx context.Context, slug, password string, now time.Time) (db.Gallery, error) {
@@ -167,7 +167,7 @@ func (s *Service) CheckGalleryPassword(ctx context.Context, slug, password strin
 	}
 	g := row.Gallery
 	if expired(g.ExpiresAt, now) {
-		return db.Gallery{}, ErrExpired
+		return db.Gallery{}, ErrNotFound
 	}
 	if g.PasswordHash == nil {
 		return db.Gallery{}, ErrInvalid

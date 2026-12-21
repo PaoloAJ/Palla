@@ -61,6 +61,30 @@ type Service struct {
 	PasswordSlots chan struct{}
 	// PasswordWait is how long a check waits for a slot; zero means 5 s.
 	PasswordWait time.Duration
+	// Now is the clock for settings changes; nil means time.Now.
+	Now func() time.Time
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+// NewLink gives one of the owner's galleries a fresh slug. The old link stops
+// working at once. Favorites, visitors and photos hang off the gallery's ID,
+// so they carry over.
+func (s *Service) NewLink(ctx context.Context, ownerID, galleryID uuid.UUID) (db.Gallery, error) {
+	slug, err := newSlug()
+	if err != nil {
+		return db.Gallery{}, err
+	}
+	g, err := s.Q.RotateGallerySlug(ctx, db.RotateGallerySlugParams{ID: galleryID, OwnerID: ownerID, Slug: slug})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Gallery{}, ErrNotFound
+	}
+	return g, err
 }
 
 const maxTitleRunes = 100

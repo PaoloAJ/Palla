@@ -75,8 +75,8 @@ func TestOpenOriginalRules(t *testing.T) {
 	}{
 		{name: "visitor, open gallery", viewer: "visitor", photo: "ready"},
 		{name: "visitor, downloads off", setup: setup{downloadsOff: true}, viewer: "visitor", photo: "ready", want: gallery.ErrDownloadsOff},
-		{name: "visitor, expired", setup: setup{expired: true}, viewer: "visitor", photo: "ready", want: gallery.ErrExpired},
-		{name: "expired wins over locked", setup: setup{expired: true, password: true}, viewer: "visitor", photo: "ready", want: gallery.ErrExpired},
+		{name: "visitor, expired is not found", setup: setup{expired: true}, viewer: "visitor", photo: "ready", want: gallery.ErrNotFound},
+		{name: "expired is not found even when locked", setup: setup{expired: true, password: true}, viewer: "visitor", photo: "ready", want: gallery.ErrNotFound},
 		{name: "visitor, locked", setup: setup{password: true}, viewer: "visitor", photo: "ready", want: gallery.ErrLocked},
 		{name: "locked wins over downloads off", setup: setup{password: true, downloadsOff: true}, viewer: "visitor", photo: "ready", want: gallery.ErrLocked},
 		{name: "visitor past the password", setup: setup{password: true}, viewer: "visitor", gate: true, photo: "ready"},
@@ -141,7 +141,7 @@ func TestOpenOriginalRules(t *testing.T) {
 			if tc.setup.password && tc.viewer == "visitor" && !tc.setup.expired && (len(seen) != 1 || seen[0] != g.ID) {
 				t.Errorf("gate saw %v, want [%v]", seen, g.ID)
 			}
-			if (tc.want == nil || errors.Is(tc.want, gallery.ErrLocked) || errors.Is(tc.want, gallery.ErrExpired)) && (o.Gallery.Slug != g.Slug || o.Gallery.Title != "G") {
+			if (tc.want == nil || errors.Is(tc.want, gallery.ErrLocked)) && (o.Gallery.Slug != g.Slug || o.Gallery.Title != "G") {
 				t.Errorf("gallery = %+v, want slug and title for the page", o.Gallery)
 			}
 		})
@@ -318,8 +318,8 @@ func TestZipGalleryRules(t *testing.T) {
 		t.Errorf("locked: gallery %q, err = %v", got.Slug, err)
 	}
 	setGallery(t, f, g, "expires_at=$1", pubNow.Add(-time.Minute))
-	if _, _, _, err := f.svc.ZipGallery(ctx, g.Slug, uuid.Nil, pubNow, nil); !errors.Is(err, gallery.ErrExpired) {
-		t.Errorf("expired: err = %v, want ErrExpired", err)
+	if _, _, _, err := f.svc.ZipGallery(ctx, g.Slug, uuid.Nil, pubNow, nil); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("expired: err = %v, want ErrNotFound", err)
 	}
 	if n := downloads(f); n != 0 {
 		t.Errorf("Drive downloads on refusals = %d", n)

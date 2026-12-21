@@ -57,7 +57,7 @@ func New(g Galleries, assets Assets, publicURL string, now func() time.Time) (*P
 	}
 	p := &Pages{g: g, assets: assets, publicURL: strings.TrimRight(publicURL, "/"), now: now,
 		tmpl: map[string]*template.Template{}}
-	for _, name := range []string{"gallery", "locked", "expired", "notfound", "message"} {
+	for _, name := range []string{"gallery", "locked", "notfound", "message"} {
 		t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -126,8 +126,6 @@ func (p *Pages) Gallery(w http.ResponseWriter, r *http.Request, slug string, v V
 		p.render(w, r, "gallery", http.StatusOK, "private, no-cache", data)
 	case errors.Is(err, gallery.ErrLocked):
 		p.Locked(w, r, view.Gallery.Slug, view.Gallery.Title, http.StatusOK, "")
-	case errors.Is(err, gallery.ErrExpired):
-		p.Expired(w, r, view.Gallery.Title)
 	case errors.Is(err, gallery.ErrNotFound):
 		p.NotFound(w, r)
 	default:
@@ -140,11 +138,6 @@ func (p *Pages) Gallery(w http.ResponseWriter, r *http.Request, slug string, v V
 // attempt failed.
 func (p *Pages) Locked(w http.ResponseWriter, r *http.Request, slug, title string, status int, message string) {
 	p.render(w, r, "locked", status, "no-store", page{Assets: p.assets, Title: title, Slug: slug, Error: message})
-}
-
-// Expired renders the page for a gallery past its expiry date.
-func (p *Pages) Expired(w http.ResponseWriter, r *http.Request, title string) {
-	p.render(w, r, "expired", http.StatusGone, "no-store", page{Assets: p.assets, Title: title})
 }
 
 // NotFound renders the page for a link that matches no gallery.

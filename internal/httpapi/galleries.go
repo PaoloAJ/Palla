@@ -174,6 +174,11 @@ func (d Deps) patchGallery(c *gin.Context) {
 		localError(c, err)
 		return
 	}
+	d.respondGallery(c, g)
+}
+
+// respondGallery answers 200 with g as the dashboard shows it.
+func (d Deps) respondGallery(c *gin.Context, g db.Gallery) {
 	_, photos, err := d.Galleries.Get(c.Request.Context(), g.OwnerID, g.ID)
 	if err != nil {
 		localError(c, err)
@@ -186,6 +191,21 @@ func (d Deps) patchGallery(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, toGallery(g, ready, g.CoverPhotoID))
+}
+
+// newGalleryLink serves POST /api/galleries/:id/link: it gives the gallery a
+// new slug and returns the gallery. The old link answers not found at once.
+func (d Deps) newGalleryLink(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	g, err := d.Galleries.NewLink(c.Request.Context(), currentUser(c), id)
+	if err != nil {
+		localError(c, err)
+		return
+	}
+	d.respondGallery(c, g)
 }
 
 type favoritePhotoJSON struct {

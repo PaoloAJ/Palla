@@ -135,8 +135,6 @@ func (d Deps) refuseDownload(c *gin.Context, g db.Gallery, err error, notFound f
 		notFound(w, r)
 	case errors.Is(err, gallery.ErrLocked):
 		c.Redirect(http.StatusSeeOther, "/g/"+g.Slug)
-	case errors.Is(err, gallery.ErrExpired):
-		d.Client.Expired(w, r, g.Title)
 	case errors.Is(err, gallery.ErrDownloadsOff):
 		d.Client.Message(w, r, http.StatusForbidden, g.Slug, g.Title, downloadsOff)
 	case errors.Is(err, google.ErrReconnect):

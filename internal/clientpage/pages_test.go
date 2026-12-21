@@ -317,11 +317,6 @@ func TestLockedWithMessage(t *testing.T) {
 func TestRefusalPages(t *testing.T) {
 	p := newPages(t, &fakeGalleries{}, built)
 	rec := httptest.NewRecorder()
-	p.Expired(rec, httptest.NewRequest("POST", "/g/abcdefghjkmn/unlock", nil), "Wedding")
-	checkCommon(t, rec, http.StatusGone, "no-store")
-	mustContain(t, rec.Body.String(), "<h1>Wedding</h1>", "This gallery has expired.")
-
-	rec = httptest.NewRecorder()
 	p.NotFound(rec, httptest.NewRequest("POST", "/g/abcdefghjkmn/unlock", nil))
 	checkCommon(t, rec, http.StatusNotFound, "no-store")
 	mustContain(t, rec.Body.String(), "<h1>Gallery not found</h1>")
@@ -363,20 +358,6 @@ func TestDownloadAllLink(t *testing.T) {
 	mustContain(t, serveAs(t, &fakeGalleries{view: view}, Viewer{UserID: owner}).Body.String(), link, grid)
 }
 
-func TestExpiredGallery(t *testing.T) {
-	g := secretGallery("Wedding")
-	g.PasswordHash = nil
-	rec, body := get(t, &fakeGalleries{view: gallery.PublicView{Gallery: g, OwnerName: "Ana Reyes"}, err: gallery.ErrExpired})
-	checkCommon(t, rec, http.StatusGone, "no-store")
-	mustContain(t, body,
-		"<title>Wedding</title>",
-		"<h1>Wedding</h1>",
-		"This gallery has expired.",
-		"Ask your photographer if you need the photos again.",
-	)
-	mustNotContain(t, body, "og:", "/img/")
-}
-
 func TestGalleryNotFound(t *testing.T) {
 	rec, body := get(t, &fakeGalleries{err: gallery.ErrNotFound})
 	checkCommon(t, rec, http.StatusNotFound, "no-store")
@@ -404,7 +385,6 @@ func TestHead(t *testing.T) {
 		status int
 	}{
 		{&fakeGalleries{view: openView("Wedding", photo(1, 3000, 2000))}, http.StatusOK},
-		{&fakeGalleries{view: gallery.PublicView{Gallery: secretGallery("W")}, err: gallery.ErrExpired}, http.StatusGone},
 		{&fakeGalleries{err: gallery.ErrNotFound}, http.StatusNotFound},
 	} {
 		rec := serve(t, tc.f, built, http.MethodHead)

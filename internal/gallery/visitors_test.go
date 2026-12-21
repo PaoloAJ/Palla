@@ -80,8 +80,8 @@ func TestJoinLockedAndExpired(t *testing.T) {
 	}
 
 	setGallery(t, f, g, "expires_at=$1", pubNow.Add(-time.Minute))
-	if _, _, err := f.svc.Join(ctx, g.Slug, email, pubNow, gate(true, &seen)); !errors.Is(err, gallery.ErrExpired) {
-		t.Errorf("expired: err = %v, want ErrExpired", err)
+	if _, _, err := f.svc.Join(ctx, g.Slug, email, pubNow, gate(true, &seen)); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("expired: err = %v, want ErrNotFound", err)
 	}
 
 	// The same checks guard favorites.
@@ -90,8 +90,8 @@ func TestJoinLockedAndExpired(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := addPhoto(t, f, g, "a", true)
-	if err := f.svc.SetFavorite(ctx, g.Slug, v.ID, p.ID, true, pubNow, gate(true, &seen)); !errors.Is(err, gallery.ErrExpired) {
-		t.Errorf("favorite on expired: err = %v, want ErrExpired", err)
+	if err := f.svc.SetFavorite(ctx, g.Slug, v.ID, p.ID, true, pubNow, gate(true, &seen)); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("favorite on expired: err = %v, want ErrNotFound", err)
 	}
 	setGallery(t, f, g, "expires_at=$1", nil)
 	if err := f.svc.SetFavorite(ctx, g.Slug, v.ID, p.ID, true, pubNow, nil); !errors.Is(err, gallery.ErrLocked) {

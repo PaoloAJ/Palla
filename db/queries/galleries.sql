@@ -35,9 +35,16 @@ UPDATE galleries
 SET password_hash  = CASE WHEN sqlc.arg(set_password)::bool THEN sqlc.narg(password_hash) ELSE password_hash END,
     downloads      = CASE WHEN sqlc.arg(set_downloads)::bool THEN sqlc.arg(downloads)::bool ELSE downloads END,
     expires_at     = CASE WHEN sqlc.arg(set_expires_at)::bool THEN sqlc.narg(expires_at) ELSE expires_at END,
-    cover_photo_id = CASE WHEN sqlc.arg(set_cover)::bool THEN sqlc.narg(cover_photo_id) ELSE cover_photo_id END
+    cover_photo_id = CASE WHEN sqlc.arg(set_cover)::bool THEN sqlc.narg(cover_photo_id) ELSE cover_photo_id END,
+    -- SET reads the old row, so this tests the expiry as it was before the
+    -- patch: a gallery that had expired gets the new slug, atomically.
+    slug           = CASE WHEN sqlc.narg(new_slug)::text IS NOT NULL AND expires_at IS NOT NULL AND expires_at <= sqlc.arg(now)::timestamptz
+                          THEN sqlc.narg(new_slug)::text ELSE slug END
 WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id)
 RETURNING *;
+
+-- name: RotateGallerySlug :one
+UPDATE galleries SET slug = $3 WHERE id = $1 AND owner_id = $2 RETURNING *;
 
 -- name: DeleteGallery :execrows
 DELETE FROM galleries WHERE id = $1 AND owner_id = $2;

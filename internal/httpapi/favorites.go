@@ -60,8 +60,6 @@ func clientError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, gallery.ErrNotFound):
 		abortJSON(c, http.StatusNotFound, "not_found")
-	case errors.Is(err, gallery.ErrExpired):
-		abortJSON(c, http.StatusGone, "expired")
 	case errors.Is(err, gallery.ErrLocked):
 		abortJSON(c, http.StatusForbidden, "locked")
 	case errors.Is(err, gallery.ErrInvalid):

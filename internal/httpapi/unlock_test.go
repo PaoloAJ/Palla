@@ -63,7 +63,6 @@ const (
 	wrongText    = "That password isn&#39;t right."
 	limitedText  = "Too many attempts. Try again in a minute."
 	notFoundText = "Gallery not found"
-	expiredText  = "This gallery has expired."
 )
 
 func TestUnlockFlow(t *testing.T) {
@@ -181,7 +180,10 @@ func TestUnlockExpiredAndUnknown(t *testing.T) {
 
 	e.setGallery(t, id, "expires_at = now() - interval '1 day'")
 	rec := e.unlock(nil, slug, galleryPassword)
-	expectPage(t, rec, http.StatusGone, "<h1>Wedding</h1>", expiredText)
+	expectPage(t, rec, http.StatusNotFound, notFoundText)
+	if strings.Contains(rec.Body.String(), "Wedding") {
+		t.Errorf("expired gallery's title leaks into the page\n%s", rec.Body)
+	}
 	if len(rec.Result().Cookies()) != 0 {
 		t.Errorf("expired gallery set cookies %v", rec.Header()["Set-Cookie"])
 	}

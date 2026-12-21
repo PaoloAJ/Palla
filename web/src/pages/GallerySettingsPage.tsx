@@ -34,6 +34,7 @@ export default function GallerySettingsPage() {
   // What the date field shows while typing; null means follow the saved expiry.
   const [dateDraft, setDateDraft] = useState<string | null>(null)
   const latest = useRef(0)
+  const [linking, setLinking] = useState(false)
 
   useEffect(() => {
     api.getGallery(id).then(
@@ -75,6 +76,18 @@ export default function GallerySettingsPage() {
 
   async function setPasswordClicked() {
     if (await save({ password })) setPassword('')
+  }
+
+  async function makeNewLink() {
+    setError(null)
+    setLinking(true)
+    try {
+      setGallery(await api.newLink(id))
+    } catch (err) {
+      setError(errorCode(err))
+    } finally {
+      setLinking(false)
+    }
   }
 
   async function remove() {
@@ -145,6 +158,21 @@ export default function GallerySettingsPage() {
                   Remove expiry
                 </button>
               </div>
+            </section>
+
+            <section className="settings-section">
+              <h2>Link</h2>
+              <p>
+                <a href={`/g/${gallery.slug}`} target="_blank" rel="noopener">
+                  {`${window.location.origin}/g/${gallery.slug}`}
+                </a>
+              </p>
+              <div className="settings-row">
+                <button type="button" className="text-button" disabled={linking} onClick={makeNewLink}>
+                  Make a new link
+                </button>
+              </div>
+              <p className="muted field-hint">The current link stops working right away.</p>
             </section>
 
             <section className="settings-section">

@@ -137,16 +137,16 @@ func TestPublicGalleryExpired(t *testing.T) {
 
 	setGallery(t, f, g, "expires_at=$1", pubNow.Add(-time.Minute))
 	v, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, nil)
-	if !errors.Is(err, gallery.ErrExpired) {
-		t.Fatalf("err = %v, want ErrExpired", err)
+	if !errors.Is(err, gallery.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
-	if v.Gallery.Title != "G" || len(v.Photos) != 0 {
-		t.Errorf("title = %q, photos = %d", v.Gallery.Title, len(v.Photos))
+	if v.Gallery.ID != uuid.Nil || v.Gallery.Title != "" || len(v.Photos) != 0 {
+		t.Errorf("view leaks an expired gallery: %+v", v)
 	}
 
 	setGallery(t, f, g, "expires_at=$1", pubNow)
-	if _, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, nil); !errors.Is(err, gallery.ErrExpired) {
-		t.Errorf("expires exactly now: err = %v, want ErrExpired", err)
+	if _, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, nil); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("expires exactly now: err = %v, want ErrNotFound", err)
 	}
 
 	setGallery(t, f, g, "expires_at=$1", pubNow.Add(time.Minute))
@@ -156,8 +156,8 @@ func TestPublicGalleryExpired(t *testing.T) {
 
 	setGallery(t, f, g, "expires_at=$1", pubNow.Add(-time.Minute))
 	setGallery(t, f, g, "password_hash=$1", "x")
-	if _, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, nil); !errors.Is(err, gallery.ErrExpired) {
-		t.Errorf("expired and locked: err = %v, want ErrExpired", err)
+	if _, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, nil); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("expired and locked: err = %v, want ErrNotFound", err)
 	}
 }
 
@@ -249,8 +249,8 @@ func TestPublicGalleryGate(t *testing.T) {
 
 	// Expired still wins over the gate.
 	setGallery(t, f, g, "expires_at=$1", pubNow.Add(-time.Minute))
-	if _, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, gate(true, &seen)); !errors.Is(err, gallery.ErrExpired) {
-		t.Errorf("expired, gate true: err = %v, want ErrExpired", err)
+	if _, err := f.svc.PublicGallery(ctx, g.Slug, pubNow, gate(true, &seen)); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("expired, gate true: err = %v, want ErrNotFound", err)
 	}
 }
 
@@ -326,8 +326,8 @@ func TestCheckGalleryPassword(t *testing.T) {
 	}
 
 	setGallery(t, f, g, "expires_at=$1", pubNow)
-	if _, err := f.svc.CheckGalleryPassword(ctx, g.Slug, pw, pubNow); !errors.Is(err, gallery.ErrExpired) {
-		t.Errorf("expired: err = %v, want ErrExpired", err)
+	if _, err := f.svc.CheckGalleryPassword(ctx, g.Slug, pw, pubNow); !errors.Is(err, gallery.ErrNotFound) {
+		t.Errorf("expired: err = %v, want ErrNotFound", err)
 	}
 }
 

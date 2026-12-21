@@ -193,6 +193,7 @@ export default function GalleryPage() {
   if (!gallery) return <main><p>Loading…</p></main>
 
   const clientUrl = `${window.location.origin}/g/${gallery.slug}`
+  const expired = gallery.expiresAt !== null && new Date(gallery.expiresAt).getTime() <= Date.now()
 
   return (
     <main>
@@ -204,17 +205,21 @@ export default function GalleryPage() {
       </header>
       <div className="page">
       <h1 className="gallery-title">{gallery.title}</h1>
-      <p className="client-link">
-        <a href={`/g/${gallery.slug}`} target="_blank" rel="noopener">{clientUrl}</a>
-        <button type="button" className="text-button" onClick={() => copyLink(clientUrl)}>
-          {copied ? 'Link copied' : 'Copy link'}
-        </button>
-        {copyFailed && (
-          <span className="muted" role="alert">
-            Couldn't copy. Select the link and copy it by hand.
-          </span>
-        )}
-      </p>
+      {expired ? (
+        <p className="client-link muted">Expired. Clients see Not found. Set a new date and make a new link in Settings.</p>
+      ) : (
+        <p className="client-link">
+          <a href={`/g/${gallery.slug}`} target="_blank" rel="noopener">{clientUrl}</a>
+          <button type="button" className="text-button" onClick={() => copyLink(clientUrl)}>
+            {copied ? 'Link copied' : 'Copy link'}
+          </button>
+          {copyFailed && (
+            <span className="muted" role="alert">
+              Couldn't copy. Select the link and copy it by hand.
+            </span>
+          )}
+        </p>
+      )}
       <div
         className={dragging ? 'drop is-dragging' : 'drop'}
         onDragOver={(e) => {
