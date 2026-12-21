@@ -93,6 +93,7 @@ export default function GallerySettingsPage() {
     <>
       <PageHeader backTo={`/galleries/${id}`} backLabel="Back to gallery" />
       <main className="page settings">
+        {!gallery && !loadFailed && <p className="muted">Loading…</p>}
         {loadFailed && <p role="alert">Couldn't load this gallery.</p>}
         {error && (
           <p>
@@ -117,7 +118,7 @@ export default function GallerySettingsPage() {
                     aria-describedby={passwordHint}
                   />
                 </label>
-                <button type="button" className="text-button" onClick={setPasswordClicked}>
+                <button type="button" className="text-button" disabled={password === ''} onClick={setPasswordClicked}>
                   Set password
                 </button>
                 <button type="button" className="text-button" onClick={() => save({ password: null })}>

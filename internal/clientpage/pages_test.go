@@ -142,7 +142,7 @@ func TestHeadOrder(t *testing.T) {
 		`<meta charset="utf-8">`,
 		`<meta name="viewport"`,
 		`<script>try{document.documentElement.dataset.theme=localStorage.getItem('palla.theme')==='dark'?'dark':'light'}catch(e){}</script>`,
-		`<script>try{var v=sessionStorage.getItem('palla.view');if(v==='reel'||(!v&&innerWidth<640))document.documentElement.dataset.view='reel'}catch(e){if(innerWidth<640)document.documentElement.dataset.view='reel'}</script>`,
+		`<script>try{var v=(document.cookie.match(/(?:^|; )palla_view=(reel|grid)/)||[])[1];if(v==='reel'||(!v&&innerWidth<640))document.documentElement.dataset.view='reel'}catch(e){if(innerWidth<640)document.documentElement.dataset.view='reel'}</script>`,
 		`<link rel="preload"`,
 		`<link rel="stylesheet"`,
 		`<script type="module" src=`,
@@ -173,7 +173,7 @@ func TestOpenGallery(t *testing.T) {
 		"<title>Wedding</title>",
 		"<h1>Wedding</h1>",
 		"10 photos",
-		`<div id="controls"></div>`,
+		`<div id="controls"><button type="button" class="fav-filter" aria-pressed="false" hidden>Favorites (0)</button></div>`,
 		`<ul class="grid" id="photos">`,
 		`<li class="grid-end" aria-hidden="true"></li></ul>`,
 		"Photos by Ana Reyes",
@@ -467,8 +467,10 @@ func TestGalleryVisitorFavorites(t *testing.T) {
 	body := rec.Body.String()
 	mustContain(t, body, heart(1, true), heart(2, false), heart(3, true),
 		`<main data-slug="abcdefghjkmn" data-visitor="true">`,
-		`<button type="button" class="fav-filter" aria-pressed="false" hidden>Favorites (2)</button>`,
-		`<dialog class="join">`, `Your email`,
+		`<div id="controls"><button type="button" class="fav-filter" aria-pressed="false" hidden>Favorites (2)</button></div>`,
+		`<dialog class="join" aria-labelledby="join-title" aria-describedby="join-note">`,
+		`<h2 id="join-title" class="visually-hidden">Save favorites</h2>`,
+		`<p id="join-note">Enter your email to save favorites.`, `Your email`,
 		`Enter your email to save favorites. Ana Reyes will see which photos you picked.`,
 		`Enter a valid email address.`, `>Save</button>`, `>Cancel</button>`)
 }
@@ -481,7 +483,7 @@ func TestGalleryPageData(t *testing.T) {
 		favorites: map[uuid.UUID][]uuid.UUID{visitorID: {photo(2, 0, 0).ID}},
 	}
 	p := newPages(t, f, built)
-	data, err := p.galleryData(context.Background(), view, visitorViewer(visitorID, nil))
+	data, err := p.galleryData(context.Background(), httptest.NewRequest("GET", "/g/x", nil), view, visitorViewer(visitorID, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,7 +492,7 @@ func TestGalleryPageData(t *testing.T) {
 		t.Errorf("visitor data = %q %d %v", data.VisitorEmail, data.FavoriteCount, data.Favorites)
 	}
 
-	data, err = p.galleryData(context.Background(), view, Viewer{})
+	data, err = p.galleryData(context.Background(), httptest.NewRequest("GET", "/g/x", nil), view, Viewer{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,4 +558,70 @@ func TestTemplateErrorIsA500(t *testing.T) {
 			t.Errorf("%s: partial page sent: %q", method, rec.Body)
 		}
 	}
+}
+
+func TestFavFilterIsInControlsNotHeading(t *testing.T) {
+	_, body := get(t, &fakeGalleries{view: openView("Wedding", photo(1, 3000, 2000))})
+	heading := body[strings.Index(body, `<div class="heading">`):]
+	heading = heading[:strings.Index(heading, "</div>")]
+	mustNotContain(t, heading, "fav-filter")
+	controls := body[strings.Index(body, `<div id="controls">`):]
+	controls = controls[:strings.Index(controls, "</div>")]
+	mustContain(t, controls, `class="fav-filter"`)
+}
+
+func TestEagerSizesFollowViewCookie(t *testing.T) {
+	var photos []db.Photo
+	for i := 1; i <= 10; i++ {
+		photos = append(photos, photo(i, 3000, 2000))
+	}
+	render := func(cookie string) string {
+		f := &fakeGalleries{view: openView("Wedding", photos...)}
+		req := httptest.NewRequest("GET", "/g/abcdefghjkmn", nil)
+		if cookie != "" {
+			req.Header.Set("Cookie", cookie)
+		}
+		rec := httptest.NewRecorder()
+		newPages(t, f, built).Gallery(rec, req, "abcdefghjkmn", Viewer{})
+		return rec.Body.String()
+	}
+	const grid = `(min-width: 640px) 300px, 180px`
+	const today = `(min-width: 640px) 300px, 100vw`
+	sizesOf := func(body string) []string {
+		var out []string
+		for _, part := range strings.Split(body, "<img ")[1:] {
+			i := strings.Index(part, ` sizes="`) + len(` sizes="`)
+			out = append(out, part[i:i+strings.Index(part[i:], `"`)])
+		}
+		return out
+	}
+	check := func(name, cookie string, eager string, dataView bool) {
+		t.Run(name, func(t *testing.T) {
+			body := render(cookie)
+			if got := strings.Contains(body, `<html lang="en" data-theme="light" data-view="reel">`); got != dataView {
+				t.Errorf("data-view on html = %v, want %v", got, dataView)
+			}
+			sizes := sizesOf(body)
+			if len(sizes) != 10 {
+				t.Fatalf("%d tiles", len(sizes))
+			}
+			for i, s := range sizes {
+				want := grid
+				if i < eagerTiles {
+					want = eager
+				}
+				if s != want {
+					t.Errorf("tile %d sizes = %q, want %q", i, s, want)
+				}
+			}
+			if n := strings.Count(body, `data-sizes="`+grid+`"`); n != 10 {
+				t.Errorf("data-sizes grid on %d tiles, want 10", n)
+			}
+		})
+	}
+	check("reel", "palla_view=reel", "100vw", true)
+	check("grid", "palla_view=grid", grid, false)
+	check("none", "", today, false)
+	check("bogus", "palla_view=bogus", today, false)
+	check("other cookies", "a=b; palla_view=reel; c=d", "100vw", true)
 }

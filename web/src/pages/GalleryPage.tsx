@@ -33,6 +33,9 @@ export default function GalleryPage() {
   const [copyFailed, setCopyFailed] = useState(false)
   const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set())
   const [deleteErrors, setDeleteErrors] = useState<Record<string, string>>({})
+  const [checking, setChecking] = useState<ReadonlySet<string>>(new Set())
+  const [stillMissing, setStillMissing] = useState<ReadonlySet<string>>(new Set())
+  const [checkErrors, setCheckErrors] = useState<Record<string, string>>({})
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const input = useRef<HTMLInputElement>(null)
   const states = useRef(new Map<number, UploadState>())
@@ -157,6 +160,29 @@ export default function GalleryPage() {
     }
   }
 
+  async function checkAgain(p: Photo) {
+    setChecking((c) => new Set(c).add(p.id))
+    setCheckErrors(({ [p.id]: _, ...rest }) => rest)
+    setStillMissing((m) => {
+      const next = new Set(m)
+      next.delete(p.id)
+      return next
+    })
+    try {
+      const fresh = await api.recheckPhoto(p.id)
+      setPhotos((ps) => ps.map((x) => (x.id === p.id ? fresh : x)))
+      if (fresh.status === 'missing') setStillMissing((m) => new Set(m).add(p.id))
+    } catch (err) {
+      setCheckErrors((es) => ({ ...es, [p.id]: errorCode(err) }))
+    } finally {
+      setChecking((c) => {
+        const next = new Set(c)
+        next.delete(p.id)
+        return next
+      })
+    }
+  }
+
   function onDrop(e: DragEvent) {
     e.preventDefault()
     setDragging(false)
@@ -255,6 +281,16 @@ export default function GalleryPage() {
                 <>
                   <span className="photo-name">{p.filename}</span>
                   <span className="photo-missing">Missing from Drive</span>
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={checking.has(p.id)}
+                    onClick={() => void checkAgain(p)}
+                  >
+                    Check again
+                  </button>
+                  {stillMissing.has(p.id) && <span className="muted">Still missing from Drive.</span>}
+                  {checkErrors[p.id] && <ErrorMessage code={checkErrors[p.id]} fallback="Couldn't check. Please try again." />}
                 </>
               )}
               <button

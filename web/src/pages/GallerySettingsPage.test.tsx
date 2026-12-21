@@ -148,4 +148,43 @@ describe('GallerySettingsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Set password' }))
     expect(await screen.findByText('Check the values and try again.')).toBeInTheDocument()
   })
+
+  it('shows Loading… first', async () => {
+    stub()
+    render(
+      <MemoryRouter initialEntries={['/galleries/g1/settings']}>
+        <Routes>
+          <Route path="/galleries/:id/settings" element={<GallerySettingsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    await screen.findByLabelText('New password')
+    expect(screen.queryByText('Loading…')).toBeNull()
+  })
+
+  it('Set password is disabled until something is typed', async () => {
+    const f = stub()
+    await renderPage()
+    const set = screen.getByRole('button', { name: 'Set password' })
+    expect(set).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'abcd' } })
+    expect(set).toBeEnabled()
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: '' } })
+    expect(set).toBeDisabled()
+    expect(patches(f)).toHaveLength(0)
+  })
+
+  it('load failure shows the error', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'internal' }), { status: 500 })))
+    render(
+      <MemoryRouter initialEntries={['/galleries/g1/settings']}>
+        <Routes>
+          <Route path="/galleries/:id/settings" element={<GallerySettingsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText("Couldn't load this gallery.")).toBeInTheDocument()
+    expect(screen.queryByText('Loading…')).toBeNull()
+  })
 })

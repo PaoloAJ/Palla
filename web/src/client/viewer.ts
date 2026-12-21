@@ -57,12 +57,24 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     return -1
   }
 
+  // While filtering, the counter counts favorites only.
+  function favoritePosition(i: number): string {
+    let at = 0
+    let total = 0
+    for (let n = 0; n < links.length; n++) {
+      if (!visible(n)) continue
+      total++
+      if (n <= i) at++
+    }
+    return `${at} / ${total}`
+  }
+
   function show(i: number) {
     const changed = current !== -1 && !el.hidden
     current = i
     img.srcset = srcset(id(i))
     img.alt = links[i].querySelector('img')?.alt ?? ''
-    count.textContent = `${i + 1} / ${links.length}`
+    count.textContent = filtered() ? favoritePosition(i) : `${i + 1} / ${links.length}`
     download?.setAttribute('href', '/dl/photo/' + id(i))
     prevButton.disabled = neighbor(i, -1) === -1
     nextButton.disabled = neighbor(i, 1) === -1

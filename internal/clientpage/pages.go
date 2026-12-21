@@ -82,6 +82,9 @@ type page struct {
 	// Downloads offers the original files: the gallery allows downloads, or
 	// the viewer is its owner, who always may.
 	Downloads bool
+	// View is the layout the visitor chose last time, from the palla_view
+	// cookie: "reel", "grid" or "" for no choice.
+	View string
 
 	// The visitor's picks; empty when no visitor has joined from this browser.
 	VisitorEmail  string
@@ -114,7 +117,7 @@ func (p *Pages) Gallery(w http.ResponseWriter, r *http.Request, slug string, v V
 	view, err := p.g.PublicGallery(r.Context(), slug, p.now(), v.Gate)
 	switch {
 	case err == nil:
-		data, err := p.galleryData(r.Context(), view, v)
+		data, err := p.galleryData(r.Context(), r, view, v)
 		if err != nil {
 			slog.Error("gallery visitor favorites", "gallery", view.Gallery.ID, "err", err)
 			failed(w)
@@ -158,9 +161,10 @@ func (p *Pages) Message(w http.ResponseWriter, r *http.Request, status int, slug
 
 // galleryData builds the open gallery page, with the favorites of the visitor
 // v names. A visitor whose row is gone counts as none.
-func (p *Pages) galleryData(ctx context.Context, view gallery.PublicView, v Viewer) (page, error) {
+func (p *Pages) galleryData(ctx context.Context, r *http.Request, view gallery.PublicView, v Viewer) (page, error) {
 	data := page{Assets: p.assets, Title: view.Gallery.Title, Slug: view.Gallery.Slug,
-		Downloads: view.Gallery.Downloads || (v.UserID != uuid.Nil && v.UserID == view.Gallery.OwnerID)}
+		Downloads: view.Gallery.Downloads || (v.UserID != uuid.Nil && v.UserID == view.Gallery.OwnerID),
+		View:      viewCookie(r)}
 	if v.VisitorID != nil {
 		if id, ok := v.VisitorID(view.Gallery.ID); ok {
 			visitor, err := p.g.Visitor(ctx, view.Gallery.ID, id)
@@ -207,7 +211,7 @@ func (p *Pages) open(data *page, view gallery.PublicView) {
 			Index:    i,
 			Alt:      "Photo " + strconv.Itoa(i+1) + " of " + strconv.Itoa(n),
 			Style:    template.CSS("--r:" + strconv.FormatFloat(ratio, 'f', 4, 64)),
-			Sizes:    servedSizes(ratio, i < eagerTiles),
+			Sizes:    servedSizes(ratio, i < eagerTiles, data.View),
 			Grid:     gridSizes(ratio),
 			Width:    ph.Width,
 			Height:   ph.Height,
@@ -229,14 +233,29 @@ func gridSizes(ratio float64) string {
 	return "(min-width: 640px) " + rowPx(ratio, 200) + ", " + rowPx(ratio, 120)
 }
 
+// viewCookie is the layout the visitor chose, "reel" or "grid"; anything else
+// reads as no choice.
+func viewCookie(r *http.Request) string {
+	c, err := r.Cookie("palla_view")
+	if err != nil || (c.Value != "reel" && c.Value != "grid") {
+		return ""
+	}
+	return c.Value
+}
+
 // servedSizes is what the img starts with. Eager tiles are fetched before the
-// script runs, and below 640px the page opens as a reel unless the visitor
-// chose the grid, so they ask for the reel's full width there. Otherwise a
-// phone would fetch each one at grid size and again at full width. Lazy tiles
-// sit further down, so the script has set their sizes before they load.
-func servedSizes(ratio float64, eager bool) string {
-	if !eager {
+// script runs, so they have to ask for the right size already. A visitor who
+// chose the reel gets the reel's full width, one who chose the grid gets the
+// grid's. With no choice, below 640px the page opens as a reel, so they ask
+// for full width there. Otherwise a phone would fetch each one at grid size
+// and again at full width. Lazy tiles sit further down, so the script has set
+// their sizes before they load.
+func servedSizes(ratio float64, eager bool, view string) string {
+	if !eager || view == "grid" {
 		return gridSizes(ratio)
+	}
+	if view == "reel" {
+		return "100vw"
 	}
 	return "(min-width: 640px) " + rowPx(ratio, 200) + ", 100vw"
 }

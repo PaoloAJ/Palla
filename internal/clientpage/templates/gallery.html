@@ -3,12 +3,11 @@
 <div class="heading">
 <h1>{{.Title}}</h1>
 <p class="meta">{{.Count}}</p>
-{{block "favorites-count" .}}<button type="button" class="fav-filter" aria-pressed="false" hidden>Favorites ({{.FavoriteCount}})</button>{{end}}
 </div>
 {{- block "download" .}}{{if .Downloads}}
 <a class="download-all" href="/dl/gallery/{{.Slug}}.zip">Download all</a>
 {{- end}}{{end}}
-<div id="controls"></div>
+<div id="controls">{{block "favorites-count" .}}<button type="button" class="fav-filter" aria-pressed="false" hidden>Favorites ({{.FavoriteCount}})</button>{{end}}</div>
 </header>
 <main data-slug="{{.Slug}}"{{if .VisitorEmail}} data-visitor="true"{{end}}>
 <ul class="grid" id="photos"{{if .Downloads}} data-downloads="true"{{end}}>
@@ -20,11 +19,12 @@
 <p class="notice">No photos yet.</p>
 {{- end}}
 </main>
-<dialog class="join">
+<dialog class="join" aria-labelledby="join-title" aria-describedby="join-note">
 <form method="dialog">
+<h2 id="join-title" class="visually-hidden">Save favorites</h2>
 <label for="join-email">Your email</label>
 <input id="join-email" type="email" name="email" autocomplete="email" required>
-<p>Enter your email to save favorites. {{or .Owner "The photographer"}} will see which photos you picked.</p>
+<p id="join-note">Enter your email to save favorites. {{or .Owner "The photographer"}} will see which photos you picked.</p>
 <p class="join-error" role="alert" hidden>Enter a valid email address.</p>
 <div class="join-actions"><button type="submit">Save</button> <button type="button" class="join-cancel">Cancel</button></div>
 </form>

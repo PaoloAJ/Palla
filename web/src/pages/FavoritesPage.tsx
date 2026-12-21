@@ -42,6 +42,7 @@ export default function FavoritesPage() {
             <ErrorMessage code={error} fallback="Couldn't load favorites." />
           </p>
         )}
+        {visitors === null && !error && <p className="muted">Loading…</p>}
         {visitors !== null && visitors.length === 0 && <p>No favorites yet.</p>}
         {visitors?.map((v) => (
           <section key={v.email} className="settings-section">

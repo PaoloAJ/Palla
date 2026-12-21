@@ -76,4 +76,19 @@ describe('FavoritesPage', () => {
     expect(await screen.findByText("Couldn't copy. Select the filenames and copy them by hand.")).toBeInTheDocument()
     expect(screen.queryByText('Copied.')).not.toBeInTheDocument()
   })
+
+  it('shows Loading… first', async () => {
+    stub([])
+    renderPage()
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    expect(await screen.findByText('No favorites yet.')).toBeInTheDocument()
+    expect(screen.queryByText('Loading…')).toBeNull()
+  })
+
+  it('load failure shows the error', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'internal' }), { status: 500 })))
+    renderPage()
+    expect(await screen.findByText("Couldn't load favorites.")).toBeInTheDocument()
+    expect(screen.queryByText('Loading…')).toBeNull()
+  })
 })
