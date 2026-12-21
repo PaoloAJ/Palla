@@ -375,7 +375,7 @@ describe('gallery page restyle', () => {
       ),
     )
     await renderPage()
-    expect(screen.getByText('Expired. Clients see Not found. Set a new date and make a new link in Settings.')).toBeInTheDocument()
+    expect(screen.getByText('Expired. Clients see Not found. Set a new date in Settings; that gives the gallery a new link.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /\/g\/abc123def456/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument()
   })

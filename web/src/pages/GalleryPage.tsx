@@ -206,7 +206,7 @@ export default function GalleryPage() {
       <div className="page">
       <h1 className="gallery-title">{gallery.title}</h1>
       {expired ? (
-        <p className="client-link muted">Expired. Clients see Not found. Set a new date and make a new link in Settings.</p>
+        <p className="client-link muted">Expired. Clients see Not found. Set a new date in Settings; that gives the gallery a new link.</p>
       ) : (
         <p className="client-link">
           <a href={`/g/${gallery.slug}`} target="_blank" rel="noopener">{clientUrl}</a>
