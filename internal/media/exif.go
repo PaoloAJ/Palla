@@ -148,7 +148,8 @@ func parseTIFF(t []byte) (orientation int, takenAt *time.Time, ok bool) {
 	}
 	sub, ok := readIFD(t, order, exifOff)
 	if !ok {
-		return 0, nil, false
+		// A bad sub-IFD pointer costs only the capture time.
+		return orientation, nil, true
 	}
 	for _, e := range sub {
 		if e.tag != tagDateTimeOriginal || e.typ != typeASCII {
@@ -160,7 +161,7 @@ func parseTIFF(t []byte) (orientation int, takenAt *time.Time, ok bool) {
 		} else {
 			off := uint64(order.Uint32(e.value))
 			if off+uint64(e.count) > uint64(len(t)) {
-				return 0, nil, false
+				return orientation, nil, true
 			}
 			raw = t[off : off+uint64(e.count)]
 		}

@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -250,5 +252,16 @@ func TestRemoveMissingDirIsNil(t *testing.T) {
 	missing := &Store{Dir: filepath.Join(t.TempDir(), "never-made")}
 	if err := missing.RemoveGallery(uuid.New()); err != nil {
 		t.Errorf("RemoveGallery under a missing root: %v", err)
+	}
+}
+
+func TestSweepOrphansMissingRoot(t *testing.T) {
+	s := &Store{Dir: filepath.Join(t.TempDir(), "not-created-yet")}
+	removed, err := s.SweepOrphans(context.Background(), time.Now(), func(string, uuid.UUID) (bool, error) {
+		t.Fatal("exists called with no directory")
+		return false, nil
+	})
+	if removed != 0 || err != nil {
+		t.Errorf("got (%d, %v), want (0, nil)", removed, err)
 	}
 }

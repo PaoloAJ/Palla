@@ -155,6 +155,10 @@ func removeDir(dir string) error {
 func (s *Store) SweepOrphans(ctx context.Context, olderThan time.Time, exists func(kind string, id uuid.UUID) (bool, error)) (removed int, err error) {
 	var errs []error
 	galleries, err := os.ReadDir(s.Dir)
+	if errors.Is(err, os.ErrNotExist) {
+		// A fresh server has no media directory until the first upload.
+		return 0, nil
+	}
 	if err != nil {
 		return 0, fmt.Errorf("media: read %s: %w", s.Dir, err)
 	}

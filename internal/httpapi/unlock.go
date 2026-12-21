@@ -76,6 +76,8 @@ func (d Deps) unlock(limiter *unlockLimiter) gin.HandlerFunc {
 
 		end, ok := limiter.Begin(clientKey(r), g.ID.String())
 		if !ok {
+			// One attempt comes back every unlockEvery.
+			setRetryAfter(c, unlockEvery)
 			d.Client.Locked(w, r, g.Slug, g.Title, http.StatusTooManyRequests, tooManyAttempts)
 			return
 		}

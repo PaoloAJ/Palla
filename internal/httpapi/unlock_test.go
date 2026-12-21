@@ -130,7 +130,11 @@ func TestUnlockRateLimit(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		expectPage(t, e.unlock(nil, slug, "wrong-password"), http.StatusUnauthorized, wrongText)
 	}
-	expectPage(t, e.unlock(nil, slug, "wrong-password"), http.StatusTooManyRequests, lockedText, limitedText)
+	limited := e.unlock(nil, slug, "wrong-password")
+	expectPage(t, limited, http.StatusTooManyRequests, lockedText, limitedText)
+	if got := limited.Header().Get("Retry-After"); got != "12" {
+		t.Errorf("Retry-After = %q, want 12", got)
+	}
 	rec := e.unlock(nil, slug, galleryPassword)
 	expectPage(t, rec, http.StatusTooManyRequests, limitedText)
 	if len(rec.Result().Cookies()) != 0 {

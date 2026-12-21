@@ -122,14 +122,6 @@ func TestReadEXIFAbsentOrBroken(t *testing.T) {
 			binary.BigEndian.PutUint32(b[4:], 0xFFFFFFF0)
 			return b
 		}))),
-		"Exif IFD offset past the end": withAPP1(tinyJPEG(t), app1(mutate(func(b []byte) []byte {
-			binary.BigEndian.PutUint32(b[8+2+12+8:], 0x7FFFFFFF)
-			return b
-		}))),
-		"date offset past the end": withAPP1(tinyJPEG(t), app1(mutate(func(b []byte) []byte {
-			binary.BigEndian.PutUint32(b[38+2+8:], 0xFFFFFFFF)
-			return b
-		}))),
 		"truncated segment": func() []byte {
 			seg := app1(good)
 			return append([]byte{0xFF, 0xD8}, seg[:len(seg)-10]...)
@@ -143,6 +135,25 @@ func TestReadEXIFAbsentOrBroken(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if o, taken := ReadEXIF(data); o != 1 || taken != nil {
 				t.Errorf("got (%d, %v), want (1, nil)", o, taken)
+			}
+		})
+	}
+}
+
+// A bad pointer into the Exif sub-IFD costs only the capture time: the
+// orientation already read from IFD0 is kept.
+func TestReadEXIFBadSubIFDKeepsOrientation(t *testing.T) {
+	good := tiffEXIF(binary.BigEndian, 6, "2026:12:18 14:03:22")
+	for name, mutate := range map[string]func(b []byte){
+		"Exif IFD offset past the end": func(b []byte) { binary.BigEndian.PutUint32(b[8+2+12+8:], 0x7FFFFFFF) },
+		"date offset past the end":     func(b []byte) { binary.BigEndian.PutUint32(b[38+2+8:], 0xFFFFFFFF) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := append([]byte{}, good...)
+			mutate(b)
+			o, taken := ReadEXIF(withAPP1(tinyJPEG(t), app1(b)))
+			if o != 6 || taken != nil {
+				t.Errorf("got (%d, %v), want (6, nil)", o, taken)
 			}
 		})
 	}

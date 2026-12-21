@@ -24,9 +24,11 @@ var longEdges = map[Size]int{Small: 400, Medium: 1600, Large: 2560}
 // LongEdge is the most pixels the longer side of a size may have.
 func LongEdge(s Size) int { return longEdges[s] }
 
-// maxPixels bounds the decoded size of an original. A decoded image takes
-// several bytes a pixel, twice over when it has to be turned, so a file
-// claiming more than this is refused before it is decoded.
+// maxPixels bounds the decoded size of an original, so a file claiming more
+// than this is refused before it is decoded. Peak memory is well above the
+// decoded image itself because the resize also allocates a temporary buffer
+// (CatmullRom): about 330 MB for a 24 MP original, and about 1.4 GB at this
+// cap.
 const maxPixels = 150_000_000
 
 var (
