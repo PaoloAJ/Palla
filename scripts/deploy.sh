@@ -39,8 +39,13 @@ if ! systemctl start palla-backup; then
   exit 1
 fi
 
+# Only a palla.prev made by this run may be restored; an older one is stale.
+had_prev=0
 if [ -f /usr/local/bin/palla ]; then
   mv -f /usr/local/bin/palla /usr/local/bin/palla.prev
+  had_prev=1
+else
+  rm -f /usr/local/bin/palla.prev
 fi
 install -m 0755 /tmp/palla.new /usr/local/bin/palla
 rm -f /tmp/palla.new /tmp/palla-backup.sh.new
@@ -55,12 +60,13 @@ for _ in $(seq 20); do
 done
 
 echo "palla did not become healthy within 20 s" >&2
-if [ -f /usr/local/bin/palla.prev ]; then
+if [ "$had_prev" = 1 ]; then
   mv -f /usr/local/bin/palla.prev /usr/local/bin/palla
   systemctl restart palla
   echo "rolled back to the previous binary" >&2
 else
-  echo "no previous binary to roll back to" >&2
+  systemctl stop palla
+  echo "no previous binary to roll back to; palla is stopped" >&2
 fi
 exit 1
 REMOTE

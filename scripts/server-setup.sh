@@ -4,6 +4,24 @@
 #   sudo LAN_CIDR=192.168.1.0/24 [BACKUP_DIR=/mnt/other/palla] scripts/server-setup.sh
 set -euo pipefail
 
+# The backup unit's drop-in for a non-default directory. systemd can't expand
+# variables in ReadWritePaths, and the list adds to the base unit's, so the
+# empty assignment first resets it.
+print_dropin() {
+  cat <<DROPIN
+[Service]
+Environment=
+Environment=BACKUP_DIR=$1
+ReadWritePaths=
+ReadWritePaths=$1
+DROPIN
+}
+
+if [ "${1:-}" = "--print-dropin" ]; then
+  print_dropin "${2:?usage: server-setup.sh --print-dropin <dir>}"
+  exit 0
+fi
+
 : "${LAN_CIDR:?set LAN_CIDR to the network SSH is allowed from, e.g. 192.168.1.0/24}"
 backup_dir=${BACKUP_DIR:-/var/backups/palla}
 default_backup_dir=/var/backups/palla
@@ -62,11 +80,7 @@ dropin=/etc/systemd/system/palla-backup.service.d/target.conf
 if [ "$backup_dir" != "$default_backup_dir" ]; then
   # systemd does not expand variables in ReadWritePaths, so the path is literal.
   install -d -m 0755 "$(dirname "$dropin")"
-  cat >"$dropin" <<DROPIN
-[Service]
-Environment=BACKUP_DIR=$backup_dir
-ReadWritePaths=$backup_dir
-DROPIN
+  print_dropin "$backup_dir" >"$dropin"
 else
   rm -f "$dropin"
   rmdir --ignore-fail-on-non-empty "$(dirname "$dropin")" 2>/dev/null || true

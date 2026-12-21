@@ -12,7 +12,7 @@ fi
 
 # Dumps hold client emails and encrypted tokens: owner-only.
 umask 077
-mkdir -p -m 0700 "$dir"
+mkdir -p "$dir"
 chmod 0700 "$dir"
 
 stamp=$(date +%F)

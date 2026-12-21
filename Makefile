@@ -22,7 +22,7 @@ HOST ?=
 ARCH ?= amd64
 
 deploy:
-	scripts/deploy.sh $(HOST) $(ARCH)
+	scripts/deploy.sh "$(HOST)" $(ARCH)
 
 test-scripts:
 	bash scripts/scripts_test.sh
