@@ -1,0 +1,20 @@
+[Unit]
+Description=Palla photo galleries
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=palla
+Group=palla
+EnvironmentFile=/etc/palla/palla.env
+ExecStart=/usr/local/bin/palla serve
+Restart=on-failure
+RestartSec=3
+StateDirectory=palla
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
