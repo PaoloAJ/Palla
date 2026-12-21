@@ -15,7 +15,7 @@ umask 077
 mkdir -p "$dir"
 chmod 0700 "$dir"
 
-stamp=$(date +%F)
+stamp=$(date +%F-%H%M%S)
 final="$dir/palla-$stamp.dump"
 tmp="$final.tmp"
 

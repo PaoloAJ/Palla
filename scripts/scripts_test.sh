@@ -65,8 +65,8 @@ chmod +x "$bin/pg_dump"
 mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 target="$work/backups"
-today=$(date +%F)
 PATH="$bin:$PATH" BACKUP_DIR="$target" "$root"/scripts/backup.sh >/dev/null
+sleep 1
 # Seed old dumps after the directory exists, then run again.
 old="$target/palla-2000-01-01.dump"
 recent="$target/palla-2000-01-02.dump"
@@ -75,7 +75,10 @@ touch -d '15 days ago' "$old" 2>/dev/null || touch -t "$(date -v-15d +%Y%m%d%H%M
 touch -d '13 days ago' "$recent" 2>/dev/null || touch -t "$(date -v-13d +%Y%m%d%H%M)" "$recent"
 PATH="$bin:$PATH" BACKUP_DIR="$target" "$root"/scripts/backup.sh >/dev/null
 
-dump="$target/palla-$today.dump"
+# Two backups on the same day must both be kept.
+dumps=("$target"/palla-20[0-9][0-9]-*-*-[0-9][0-9][0-9][0-9][0-9][0-9].dump)
+dump=${dumps[0]}
+if [ "${#dumps[@]}" -eq 2 ] && [ -e "$dump" ]; then ok "two same-day backups kept"; else fail "same-day backups: ${dumps[*]}"; fi
 check() { # check <description> <command...>
   local what=$1
   shift
