@@ -73,3 +73,18 @@ SELECT EXISTS (SELECT 1 FROM photos WHERE id = $1);
 
 -- name: DeleteUploadingPhoto :execrows
 DELETE FROM photos WHERE id = $1 AND status = 'uploading';
+
+-- name: ListPhotosForRebuild :many
+SELECT p.id, p.gallery_id, g.owner_id, p.drive_file_id::text AS drive_file_id, p.mime
+FROM photos p
+JOIN galleries g ON g.id = p.gallery_id
+WHERE p.status = 'ready' AND p.drive_file_id IS NOT NULL
+  AND (sqlc.narg('gallery_id')::uuid IS NULL OR p.gallery_id = sqlc.narg('gallery_id')::uuid)
+ORDER BY g.owner_id, p.gallery_id, p.position, p.id;
+
+-- name: UpdatePhotoShape :exec
+-- A photo with no capture time in its original keeps the one it has.
+UPDATE photos
+SET width = sqlc.arg('width'), height = sqlc.arg('height'),
+    taken_at = COALESCE(sqlc.narg('taken_at')::timestamptz, taken_at)
+WHERE id = sqlc.arg('id');

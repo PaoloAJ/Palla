@@ -13,6 +13,7 @@ import (
 	"palla/internal/db"
 	"palla/internal/download"
 	"palla/internal/google"
+	"palla/internal/media"
 )
 
 // ErrDownloadsOff means the photographer turned downloads off for the gallery.
@@ -155,4 +156,21 @@ func (s *Service) openDriveFile(ctx context.Context, ownerID uuid.UUID, fileID s
 		return nil, 0, mapDriveErr(err)
 	}
 	return body, size, nil
+}
+
+// OpenForRebuild streams a photo's original for media.Rebuilder. An original
+// Drive no longer has, or has in the trash, wraps media.ErrMissing; a revoked
+// Google access wraps media.ErrReconnect as well as google.ErrReconnect. The
+// photo is not marked here: the rebuilder does that.
+func (s *Service) OpenForRebuild(ctx context.Context, p db.ListPhotosForRebuildRow) (io.ReadCloser, error) {
+	body, _, err := s.openDriveFile(ctx, p.OwnerID, p.DriveFileID)
+	switch {
+	case errors.Is(err, google.ErrNotFound):
+		return nil, fmt.Errorf("%w: %w", media.ErrMissing, err)
+	case errors.Is(err, google.ErrReconnect):
+		return nil, fmt.Errorf("%w: %w", media.ErrReconnect, err)
+	case err != nil:
+		return nil, err
+	}
+	return body, nil
 }

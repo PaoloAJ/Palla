@@ -369,6 +369,49 @@ func (q *Queries) ListOwnerPhotos(ctx context.Context, galleryID uuid.UUID) ([]P
 	return items, nil
 }
 
+const listPhotosForRebuild = `-- name: ListPhotosForRebuild :many
+SELECT p.id, p.gallery_id, g.owner_id, p.drive_file_id::text AS drive_file_id, p.mime
+FROM photos p
+JOIN galleries g ON g.id = p.gallery_id
+WHERE p.status = 'ready' AND p.drive_file_id IS NOT NULL
+  AND ($1::uuid IS NULL OR p.gallery_id = $1::uuid)
+ORDER BY g.owner_id, p.gallery_id, p.position, p.id
+`
+
+type ListPhotosForRebuildRow struct {
+	ID          uuid.UUID
+	GalleryID   uuid.UUID
+	OwnerID     uuid.UUID
+	DriveFileID string
+	Mime        string
+}
+
+func (q *Queries) ListPhotosForRebuild(ctx context.Context, galleryID *uuid.UUID) ([]ListPhotosForRebuildRow, error) {
+	rows, err := q.db.Query(ctx, listPhotosForRebuild, galleryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPhotosForRebuildRow
+	for rows.Next() {
+		var i ListPhotosForRebuildRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GalleryID,
+			&i.OwnerID,
+			&i.DriveFileID,
+			&i.Mime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReadyPhotos = `-- name: ListReadyPhotos :many
 SELECT id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at, missing_checked_at FROM photos
 WHERE gallery_id = $1 AND status = 'ready'
@@ -474,4 +517,29 @@ func (q *Queries) PhotoExists(ctx context.Context, id uuid.UUID) (bool, error) {
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const updatePhotoShape = `-- name: UpdatePhotoShape :exec
+UPDATE photos
+SET width = $1, height = $2,
+    taken_at = COALESCE($3::timestamptz, taken_at)
+WHERE id = $4
+`
+
+type UpdatePhotoShapeParams struct {
+	Width   int32
+	Height  int32
+	TakenAt *time.Time
+	ID      uuid.UUID
+}
+
+// A photo with no capture time in its original keeps the one it has.
+func (q *Queries) UpdatePhotoShape(ctx context.Context, arg UpdatePhotoShapeParams) error {
+	_, err := q.db.Exec(ctx, updatePhotoShape,
+		arg.Width,
+		arg.Height,
+		arg.TakenAt,
+		arg.ID,
+	)
+	return err
 }
