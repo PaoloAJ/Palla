@@ -114,6 +114,32 @@ func TestMediaRebuildMissingConfig(t *testing.T) {
 	}
 }
 
+func TestMediaRebuildSetupFailurePrintsNoReport(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	cmd := palla(t, t.TempDir(), nil, "media", "rebuild")
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if code := exitCode(cmd.Run()); code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if strings.Contains(stdout.String(), "rebuilt") {
+		t.Errorf("report line printed after a setup failure: %q", stdout.String())
+	}
+}
+
+func TestMediaRebuildRefusesRoot(t *testing.T) {
+	for _, kv := range validEnv(t) {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	old := geteuid
+	geteuid = func() int { return 0 }
+	defer func() { geteuid = old }()
+	if code := mediaRebuild(nil); code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+}
+
 func TestRebuildExitCode(t *testing.T) {
 	for _, tc := range []struct {
 		rep  media.Report

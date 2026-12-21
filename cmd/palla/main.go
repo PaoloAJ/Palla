@@ -173,6 +173,9 @@ func clientAssets(webDev bool, webFS fs.FS) (clientpage.Assets, error) {
 	return clientpage.LoadAssets(webFS)
 }
 
+// geteuid is replaceable so tests can pretend to be root.
+var geteuid = os.Geteuid
+
 // mediaRebuild runs `palla media rebuild [--gallery <id>]` and returns the
 // exit code: 2 for bad arguments, 1 if anything failed, else 0. It is safe
 // to run while serve is running: each copy is replaced atomically.
@@ -193,9 +196,17 @@ func mediaRebuild(args []string) int {
 		}
 		galleryID = &id
 	}
+	if geteuid() == 0 {
+		fmt.Fprintln(os.Stderr, "palla: refusing to rebuild media as root: the copies would not be readable by the palla user. Run it as palla (see the README).")
+		return 1
+	}
 	rep, err := runRebuild(galleryID)
 	if err != nil {
 		slog.Error("media rebuild failed", "err", err)
+	}
+	var setup setupError
+	if errors.As(err, &setup) {
+		return 1
 	}
 	fmt.Printf("rebuilt %d, missing %d, skipped %d, failed %d\n", rep.Rebuilt, rep.Missing, rep.Skipped, rep.Failed)
 	return rebuildExitCode(rep, err)
@@ -208,20 +219,27 @@ func rebuildExitCode(rep media.Report, err error) int {
 	return 0
 }
 
+// setupError marks a failure before any rebuilding started, so no report
+// line is printed for it.
+type setupError struct{ err error }
+
+func (e setupError) Error() string { return e.err.Error() }
+func (e setupError) Unwrap() error { return e.err }
+
 func runRebuild(galleryID *uuid.UUID) (media.Report, error) {
 	cfg, err := loadConfig()
 	if err != nil {
-		return media.Report{}, err
+		return media.Report{}, setupError{err}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
-		return media.Report{}, err
+		return media.Report{}, setupError{err}
 	}
 	defer pool.Close()
 	if err := db.Migrate(ctx, pool); err != nil {
-		return media.Report{}, err
+		return media.Report{}, setupError{err}
 	}
 	q := db.New(pool)
 	store := &media.Store{Dir: cfg.MediaDir}
