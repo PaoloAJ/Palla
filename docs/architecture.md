@@ -1,6 +1,6 @@
 # Palla — Architecture
 
-Status: milestone 3 built (client access, favorites, downloads, gallery settings and deletes); hardening and deploy are next. This document is the source of truth for how v1 is built. Update it when a decision changes.
+Status: milestone 4 built (hardening, jobs, media rebuild, deploy files). The first real deploy on the home server is next. This document is the source of truth for how v1 is built. Update it when a decision changes.
 
 ## 1. Intent
 
@@ -229,7 +229,11 @@ For each dropped file, the browser runs up to 3 files in parallel:
 4. **Upload copies:** `PUT /api/photos/:id/sizes/:size` → written to the media directory.
 5. **Complete:** `POST /api/photos/:id/complete` with the Drive file ID; the server confirms it with `files.get` and marks the photo `ready`.
 
-A scheduled job deletes `uploading` rows older than 24 h along with their media files.
+**Scheduled jobs.** `palla serve` runs `internal/jobs` once an hour, the first run 1 minute after start. Each job logs a count and never stops the server:
+1. delete `uploading` photos older than 24 h, with their media;
+2. delete expired sessions;
+3. remove media directories with no matching row (UUID-named, older than 1 h; other names and files at the media root are left alone);
+4. re-check up to 50 `missing` photos not checked in the last 24 h (see 8.6).
 
 *Verified 2026-12-18 (Chrome, Safari):* the browser uploads straight to a Drive resumable session URL with no CORS errors, and an interrupted upload resumes from the last acknowledged byte. The fallback (originals streamed through the server and resized there) is not needed.
 
@@ -237,7 +241,7 @@ Errors to surface clearly: Drive storage full (`storageQuotaExceeded`), revoked 
 
 ### 8.4 Client viewing
 1. The server renders `/g/:slug` from `gallery.Service.PublicGallery` (`internal/clientpage`); there is no SPA or API call. Open galleries get the photo grid; password-protected ones a password form; unknown and expired links the same 404 "Gallery not found" page.
-2. If the gallery has a password, the client posts it; on success the server sets a signed, gallery-scoped cookie `palla_ga_<galleryID>` = `<expiresUnix>.<mac>` (HMAC-SHA256 with `COOKIE_SIGNING_KEY` over the gallery ID, expiry and a fingerprint of the password hash; `Path=/`, 30 days, `HttpOnly`, `SameSite=Lax`, `Secure` on https). Changing or removing the password invalidates every earlier cookie. Wrong attempts are rate-limited per client IP + gallery: a burst of 5, then 1 every 12 s (`rate.NewLimiter(rate.Every(12*time.Second), 5)`); limiters idle for 10 minutes are dropped. A client with no attempt left is refused before the password is checked, even the right one; a right password costs nothing. The client IP is `CF-Connecting-IP` if present, else the host part of `RemoteAddr`. The owner is never asked for the password.
+2. If the gallery has a password, the client posts it; on success the server sets a signed, gallery-scoped cookie `palla_ga_<galleryID>` = `<expiresUnix>.<mac>` (HMAC-SHA256 with `COOKIE_SIGNING_KEY` over the gallery ID, expiry and a fingerprint of the password hash; `Path=/`, 30 days, `HttpOnly`, `SameSite=Lax`, `Secure` on https). Changing or removing the password invalidates every earlier cookie. Wrong attempts are rate-limited per client IP + gallery: a burst of 5, then 1 every 12 s (`rate.NewLimiter(rate.Every(12*time.Second), 5)`); limiters idle for 10 minutes are dropped. A client with no attempt left is refused before the password is checked, even the right one; a right password costs nothing. Argon2 checks are also capped process-wide at 4 at once; a request waits up to 5 s for a slot, then gets 429 with the "Too many attempts" page and `Retry-After: 5`, and no attempt is charged. **Client IP:** `CF-Connecting-IP` is trusted only when the request's `RemoteAddr` is a loopback address (`cloudflared` and the Vite proxy both connect from localhost); otherwise it is the host part of `RemoteAddr`. Rate-limit keys use the full address for IPv4 and the /64 prefix for IPv6. The owner is never asked for the password.
 3. Images load from `/img/:photoId/:size`. A signed-in owner gets their own photos; anyone else gets a ready photo only when its gallery is not expired and either has no password or the visitor holds a valid access cookie for it (step 2), and every other request is the same 404. The app then serves the file from disk with `http.ServeContent` (handles `ETag`, `If-None-Match` and range requests) and `Cache-Control: private, max-age=…`.
 4. **Expired means not found.** Once `expires_at` has passed, the gallery is indistinguishable from an unknown link, for everyone at `/g`: `/g/:slug` and `/g/:slug/unlock` show the 404 "Gallery not found" page, the `/g/:slug/...` JSON routes answer 404 `not_found`, and a visitor's `/dl/gallery/:slug.zip` and `/dl/photo/:photoId` get the HTML 404. The owner gets the same at `/g/:slug`: there is no owner preview. The owner keeps the dashboard and their own downloads.
 5. **An expired link never serves again.** Moving the expiry into the future, or clearing it, on a gallery that had expired gives the gallery a new slug in the same statement as the date change (`UpdateGallerySettings` tests the old `expires_at`), so the old slug stays a 404. Re-sharing an expired gallery means a new date, which gives a new link. A photographer can also make a new link at any time (`POST /api/galleries/:id/link`, see 8.6); the old slug answers 404 at once. Favorites and visitors are keyed by gallery ID, so they carry over to the new link, and so do visitors' cookies.
@@ -251,6 +255,7 @@ Client enters an email once per gallery (trimmed, lowercased, not verified in v1
 - **Whole gallery:** `GET /dl/gallery/:slug.zip` (Gin's param is `:file`, which must end in `.zip`) → server fetches originals one at a time and streams them into a zip (`archive/zip`, `Store` method, since JPEGs don't compress). Nothing is written to disk.
 - These are pages a browser navigates to, so refusals are HTML pages from `internal/clientpage`, never JSON. The owner can always download their own galleries, even with downloads off or the gallery expired. If Google access is revoked, downloads pause with a page saying so.
 - An original that is trashed or gone in Drive (the photographer deleted it there) makes the photo `missing`. Drive still serves a trashed file by ID, so each download first reads the file's `trashed` flag and treats a trashed file like a 404. A missing photo leaves the client grid, is skipped in zips, and the photographer's gallery page flags it "Missing from Drive" (its Delete still works).
+- **Re-checking.** Only `missing` photos are re-checked: the hourly job takes up to 50 not checked in the last 24 h (`photos.missing_checked_at`), and a photographer can press "Check again" (`POST /api/photos/:id/recheck`). A file that exists in Drive and isn't trashed becomes `ready` again. Only owners with active Google access are re-checked. A `ready` photo trashed in Drive stays visible until someone downloads it (which flags it) or `palla media rebuild` runs.
 
 **New link.** `POST /api/galleries/:id/link` (signed-in owner, Origin-checked like every write, no body) replaces the gallery's slug with a fresh random one and returns the gallery JSON with the new `slug`. Another photographer's or an unknown gallery is 404 `not_found`. The old slug stops working at once. The settings page offers it as "Make a new link".
 
@@ -261,17 +266,31 @@ Client enters an email once per gallery (trimmed, lowercased, not verified in v1
 - Photographer deletes their account (typing their email to confirm) → revoke the Google token (a failure is logged and the delete continues), delete all their rows (cascades) and media, end the session; leave their Drive untouched.
 
 ### 8.8 Rebuilding copies
-`palla media rebuild [--gallery <id>]` (a subcommand of the same binary) downloads originals from Drive and regenerates the web-sized copies. Used after a disk loss or when sizes/quality change. This is why the media directory doesn't need backing up.
+`palla media rebuild [--gallery <id>]` (a subcommand of the same binary) downloads originals from Drive and regenerates the web-sized copies. Used after a disk loss or when sizes/quality change. This is why the media directory doesn't need backing up. It also refreshes each photo's width, height and `taken_at` from the original (EXIF `DateTimeOriginal` as wall clock, see §7), so run it once after the first M4 deploy to fix older photos. Copies match the browser's: sizes `s` 400, `m` 1600, `l` 2560 on the long edge, never upscaled, JPEG quality 82, EXIF orientation applied, transparent pixels painted white. A trashed original marks the photo `missing` and the run continues; photographers whose Google access is revoked are skipped; the command exits non-zero if anything failed.
 
 ## 9. Security
 
 - Secrets (Google client secret, token-encryption key, cookie-signing key, DB password) live in `/etc/palla/palla.env` (`root:palla`, `0640`), loaded by systemd, never in the repo.
 - Refresh/access tokens encrypted at rest with AES-256-GCM.
 - Gallery passwords hashed with Argon2id.
-- Cookies: `HttpOnly`, `Secure`, `SameSite=Lax`; mutating requests also check `Origin`.
+- Cookies: `HttpOnly`, `Secure`, `SameSite=Lax`.
+- **Origin check:** `POST`, `PUT`, `PATCH` and `DELETE` on every route must carry an `Origin` equal to the origin of `PUBLIC_URL` (scheme, host and port, case-insensitive, default ports normalised). With no `Origin`, the request passes only when `Sec-Fetch-Site` is absent, `same-origin` or `none`. Otherwise 403: JSON routes answer `{"error":"bad_origin"}`, `/g/:slug/unlock` an HTML page.
+- **Security headers** on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`.
+- **JSON bodies:** every JSON endpoint decodes strictly (unknown keys, trailing data and a `null` body give 400 `invalid_request`) behind a 16 KiB cap (`DELETE /api/me` 4 KiB); over the cap is 413 `request_too_large`, and a body that isn't `application/json` is 415 `unsupported_media_type`.
 - Gallery slugs and photo IDs are unguessable; every `/img` and `/dl` request is access-checked anyway.
 - Never hand a photographer's Google token to a client browser.
-- In-memory rate limiting on auth, password and download endpoints (fine for a single process).
+- In-memory rate limiting (fine for a single process), keyed per client IP unless noted; limiters idle for 10 minutes are dropped. A refusal is 429 with `Retry-After` in seconds: `{"error":"rate_limited"}` on JSON routes, an HTML page ("Too many requests. Try again in a minute.") on `/dl` and `/auth`. `/img` and `/api` are not limited: grid speed is the product, and `/api` needs a signed-in photographer.
+
+  | Route | Limit |
+  |---|---|
+  | `GET /auth/google`, `GET /auth/google/callback` | burst 10, then 1 every 6 s |
+  | `GET /dl/photo/:photoId` | burst 60, then 1 per second |
+  | `GET /dl/gallery/:file` | burst 5, then 1 per minute; at most 2 zips streaming at once per key |
+  | `POST /g/:slug/visitor` | burst 30, then 1 per second |
+  | `PUT`/`DELETE /g/:slug/favorites/:photoId` | burst 60, then 1 per second per visitor (`v|<visitorID>` with a valid visitor cookie, else the IP), and also burst 600, 10 per second per IP |
+  | password attempts | see 8.4 |
+
+  Favorites are keyed by visitor so many guests behind one venue NAT don't share a bucket.
 - Server: no inbound ports open to the internet (Cloudflare Tunnel dials out); `ufw` denies inbound except SSH from the LAN; `palla` and Postgres listen on localhost only; `palla` runs as an unprivileged user with systemd hardening; `unattended-upgrades` keeps Debian packages patched.
 
 ## 10. Deployment and operations
@@ -293,24 +312,30 @@ Decided: the `palla` binary runs under **systemd** on the home Debian server, Po
 
 **One-time setup** (`scripts/server-setup.sh`, run once with sudo): install `postgresql` and `cloudflared`, create the `palla` user, database and role, create `/etc/palla`, install the unit files, enable `ufw` (deny all inbound, allow SSH from the LAN only) and `unattended-upgrades`.
 
-**Deploys** (`scripts/deploy.sh`, run from the Mac): build the web app → `CGO_ENABLED=0 GOOS=linux GOARCH=<server arch> go build` → `scp` the binary to the server → move the current one to `palla.prev`, swap the new one in → `systemctl restart palla`. Migrations run on start. Rollback = swap `palla.prev` back and restart. All dependencies are pure Go, so cross-compiling from the Mac needs no C toolchain.
+**Deploys** (`scripts/deploy.sh`, run from the Mac): build the web app → `CGO_ENABLED=0 GOOS=linux GOARCH=<server arch> go build` → `scp` the binary to the server → move the current one to `palla.prev`, swap the new one in → `systemctl restart palla`. The script also copies `backup.sh` to `/usr/local/lib/palla/` and takes a backup first (`systemctl start palla-backup`); if that fails, the deploy stops before touching the binary. After the restart it polls `http://127.0.0.1:8080/healthz` for up to 20 s; if that fails, it swaps `palla.prev` back, restarts and exits 1. Usage: `scripts/deploy.sh <ssh-host> [amd64|arm64]` or `make deploy HOST=<ssh-host> ARCH=<arch>`. Migrations run on start. Rollback = swap `palla.prev` back and restart.
+
+**Migrations stay additive within a release:** no drops or renames until a release whose code no longer uses the column. goose lets an older binary start against a newer schema, so `palla.prev` rollback keeps working. M4's `00004` only adds `photos.missing_checked_at` and an index. All dependencies are pure Go, so cross-compiling from the Mac needs no C toolchain.
 
 ### Networking
 - `palla` listens on `127.0.0.1:8080` only. No router port forwarding.
-- Client IP (for rate limiting) comes from the `CF-Connecting-IP` header, trusted because only `cloudflared` can reach the port.
+- Client IP (for rate limiting) comes from the `CF-Connecting-IP` header, trusted only when the request arrives from a loopback address, which only `cloudflared` can do (8.4).
 - Cloudflare caveats: their terms discourage proxying mainly large files/images, which is fine at v1 scale. The free plan caps request bodies at 100 MB; that doesn't affect us because originals go straight to Drive and copies are small.
 - Home connection is 1 Gb fiber. Client load isn't planned for in v1.
 - Before public sign-ups, revisit ingress: move to a small VPS relay (Caddy + WireGuard to home) if download volume grows.
 
 ### Backups, monitoring, logs
-- **Backups:** a systemd timer runs `pg_dump` nightly to a second location (another disk or off-site). Media is rebuildable from Drive (§8.8); originals are in photographers' Drives.
+- **Backups:** `palla-backup.timer` runs `palla-backup.service` nightly at 03:30 (`Persistent=true`), which runs `/usr/local/lib/palla/backup.sh` as `palla` (peer auth): `pg_dump -Fc palla` to `palla-YYYY-MM-DD.dump.tmp`, renamed to `.dump` on success, and dumps older than 14 days are deleted. A failed dump leaves no `.dump` and the unit fails. Media is rebuildable from Drive (§8.8); originals are in photographers' Drives.
+  - **Same disk by default:** dumps go to `/var/backups/palla` on the same disk as Postgres. That guards against bad data and mistakes (a wrong delete, a bad migration), not against a dead disk.
+  - **Another location:** run `BACKUP_DIR=<path> scripts/server-setup.sh` (with `LAN_CIDR`) to point the unit at another mounted disk; it writes the drop-in `palla-backup.service.d/target.conf` with the literal path, because systemd can't expand variables in `ReadWritePaths`. To copy dumps off the machine, add your own `rsync` or `rclone` of that directory (for example a second timer).
+  - **Permissions:** the directory is `0700` and dumps `0600`, owned by `palla`, because they hold client emails and encrypted refresh tokens.
+  - **Keys:** `TOKEN_ENCRYPTION_KEY` lives only in `/etc/palla/palla.env`, never next to the dumps (don't copy that file into the backup location). Restoring without it works, but every photographer has to reconnect Google.
 - **Monitoring:** `/healthz`; an external uptime check pings the public URL, which also catches tunnel or home-internet outages.
 - **Logs:** `slog` JSON to stdout → journald (`journalctl -u palla`).
 
 ### Local development (Mac, no Docker)
 - **Tools:** `brew install go node postgresql@17`, `brew services start postgresql@17`, then `createdb palla_dev` and `createdb palla_test`.
 - **Google:** a separate OAuth client ("Palla dev") in the same Cloud project, redirect URI `http://localhost:5173/auth/google/callback` (Google allows plain http for localhost). The consent screen stays in Testing mode with the owner's account as a test user. Dev uses its own Drive root folder (`DRIVE_ROOT_NAME="Palla (dev)"`) so test galleries don't mix with real ones.
-- **Run:** terminal 1: `make dev-api` (`WEB_DEV=1 go run ./cmd/palla serve`, so client gallery pages load their script and styles from Vite even when `web/dist` holds an old build) with `.env.local` (`PUBLIC_URL=http://localhost:5173`, `MEDIA_DIR=./.data/media`). Terminal 2: `cd web && npm run dev`; Vite proxies `/api`, `/auth`, `/img`, `/dl` and `/g/` to `:8080`, so the browser sees one origin and cookies just work. Optional: `air` to reload Go on save.
+- **Run:** terminal 1: `make dev-api` (`WEB_DEV=1 go run ./cmd/palla serve`, so client gallery pages load their script and styles from Vite even when `web/dist` holds an old build) with `.env.local` (`PUBLIC_URL=http://localhost:5173`, `MEDIA_DIR=./.data/media`). Terminal 2: `cd web && npm run dev`; Vite proxies `/api`, `/auth`, `/img`, `/dl` and `/g/` to `:8080`, so the browser sees one origin and cookies just work. Writes only work through `http://localhost:5173` (the `PUBLIC_URL` origin): the Origin check refuses other origins, so the API at `:8080` answers 403 to unlocks, hearts and so on. Optional: `air` to reload Go on save.
 - **Cookies:** the `Secure` flag is set only when `PUBLIC_URL` is https, so local http works in every browser.
 - **Production-like run:** `make build && ./bin/palla serve` serves the embedded web app on `:8080`.
 - **Testing on a phone / real domain (optional):** a second named tunnel maps `dev-gallery.<domain>` → `localhost:8080` on the Mac; add that redirect URI to the dev OAuth client.
