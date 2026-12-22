@@ -349,6 +349,7 @@ Decided: the `palla` binary runs under **systemd** on the home Debian server, Po
 palla/
   README.md
   docs/architecture.md
+  docs/handoff.md          dated snapshot: progress, decisions, open items
   go.mod
   Makefile                 dev, build, test, deploy shortcuts
   cmd/palla/               main: `palla serve`, `palla media rebuild`
@@ -361,6 +362,7 @@ palla/
     media/                 disk layout, serving copies, rebuild
     download/              streaming zip writer only (download routes live in httpapi, access rules in gallery)
     account/               account deletion (revoke Google token, delete rows and media)
+    secret/                AES-GCM token encryption, Argon2id gallery passwords
     jobs/                  scheduled cleanup
     config/                env loading
     db/                    sqlc-generated queries
@@ -377,7 +379,8 @@ palla/
     palla-backup.timer
     cloudflared.yml.example
     palla.env.example
-  scripts/                 server-setup.sh, deploy.sh, backup.sh
+  scripts/                 server-setup.sh, deploy.sh, backup.sh, scripts_test.sh
+  .github/workflows/ci.yml CI: web, Go (Postgres 17), sqlc diff and script tests on every PR
   .env.local.example       local dev config
 ```
 
