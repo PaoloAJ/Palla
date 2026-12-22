@@ -5,7 +5,7 @@ Client photo galleries for photographers, with the originals stored in **your ow
 Share a gallery link with a client. They browse a fast photo grid, pick favorites, and download full-resolution photos. You don't pay for gallery storage, because the originals live in your Drive.
 
 > **Status:** milestone 4 done: hardened and deployable. Next: first real deploy on the home server.
-> See [docs/architecture.md](docs/architecture.md).
+> See [docs/architecture.md](docs/architecture.md) for the design and [docs/handoff.md](docs/handoff.md) for current progress and open items.
 
 ## What v1 does
 
@@ -13,7 +13,7 @@ Share a gallery link with a client. They browse a fast photo grid, pick favorite
 - Sign in with Google and connect your Drive.
 - Create a gallery. Palla creates a matching folder in your Drive.
 - Drag photos onto the site. Originals are saved to that Drive folder.
-- Set a password, an expiry date, a cover photo, and whether downloads are allowed.
+- Set a password, an expiry date, a cover photo, and whether downloads are allowed. When a gallery expires its link stops working for good; make a new link to share it again.
 - See which photos each client favorited, and copy the filenames into Lightroom.
 
 **For clients**
@@ -33,16 +33,19 @@ Share a gallery link with a client. They browse a fast photo grid, pick favorite
 
 **Backend:** Go (Gin, pgx + sqlc, goose) · **Frontend:** React + TypeScript + Vite, embedded in the Go binary · **Data:** PostgreSQL 17 · **Infra:** systemd on Debian, Cloudflare Tunnel · Google OAuth + Drive API
 
-## Repository layout (planned)
+## Repository layout
 
 ```
 docs/architecture.md   design and decisions
+docs/handoff.md        current progress, decisions and open items
 cmd/palla/             entry point (serve, media rebuild)
-internal/              server code: http api, auth, google, gallery, media, download, jobs
+internal/              server code: httpapi, clientpage, auth, google, gallery, media,
+                       download, account, jobs, secret, config, db (sqlc)
 db/                    migrations and SQL queries (sqlc)
-web/                   React app (dashboard, client gallery, uploader)
+web/                   React app (dashboard, uploader) and the client gallery script (web/src/client)
 deploy/                systemd units, cloudflared config, env example
-scripts/               server setup, deploy, backup
+scripts/               server setup, deploy, backup, and their tests
+.github/workflows/     CI
 ```
 
 ## Local development on macOS
@@ -69,6 +72,10 @@ cd web && npm test
 Writes only work through `http://localhost:5173`: the Origin check refuses other origins, so opening the API at `http://localhost:8080` gets 403 on unlock, hearts and so on (unless you set `PUBLIC_URL=http://localhost:8080`).
 
 Google setup for dev: create a separate OAuth client ("Palla dev", type Web application) with the redirect URI `http://localhost:5173/auth/google/callback`. Keep the consent screen in Testing mode and add your Google account as a test user. Dev uploads go to a `Palla (dev)` folder in your Drive.
+
+## Making changes
+
+Branch off `main` and open a pull request. `main` only accepts a merge once all four CI checks pass: web tests and build, Go tests and build (against PostgreSQL 17), generated queries up to date (`sqlc diff`), and the server script tests. After editing `db/queries` or `db/migrations`, run `make sqlc` and commit the generated code. Keep commit messages plain and imperative.
 
 ## Running in production
 
