@@ -10,7 +10,7 @@ fails=0
 fail() { echo "FAIL: $*"; fails=$((fails + 1)); }
 ok() { echo "ok:   $*"; }
 
-scripts=("$root"/scripts/server-setup.sh "$root"/scripts/deploy.sh "$root"/scripts/backup.sh)
+scripts=("$root"/scripts/server-setup.sh "$root"/scripts/deploy.sh "$root"/scripts/deploy-remote.sh "$root"/scripts/backup.sh)
 
 for s in "${scripts[@]}"; do
   if bash -n "$s"; then ok "bash -n $(basename "$s")"; else fail "bash -n $s"; fi
@@ -36,8 +36,61 @@ code=$?
 set -e
 if [ "$code" -eq 2 ] && grep -q '^usage:' <<<"$out"; then ok "deploy.sh empty host"; else fail "deploy.sh empty host (code $code): $out"; fi
 
+# deploy.sh copies into a private directory it makes on the server, runs the
+# server half from there and removes it, whether or not the deploy worked.
+# ssh, scp and the build are fakes; "the server" is this machine.
+fake="$work/deploy-bin"
+mkdir -p "$fake"
+cat >"$fake/ssh" <<'FAKE'
+#!/usr/bin/env bash
+[ "$1" = -t ] && shift
+shift # the host
+echo "$*" >>"$FAKE_LOG"
+case "$*" in
+  sudo\ *)
+    ls "$(dirname "$(awk '{print $3}' <<<"$*")")" >>"$FAKE_LOG"
+    exit "${FAKE_REMOTE_EXIT:-0}"
+    ;;
+esac
+bash -c "$*"
+FAKE
+cat >"$fake/scp" <<'FAKE'
+#!/usr/bin/env bash
+dest=${*: -1}
+cp "${@:1:$#-1}" "${dest#*:}"
+FAKE
+cat >"$fake/go" <<'FAKE'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do
+  if [ "$1" = -o ]; then echo "fake binary" >"$2"; fi
+  shift
+done
+FAKE
+printf '#!/usr/bin/env bash\nmkdir -p bin\n' >"$fake/make"
+chmod +x "$fake"/*
+# A copy, so the fake build doesn't overwrite a real one in bin/.
+mkdir -p "$work/repo"
+cp -R "$root/scripts" "$work/repo/scripts"
+for remote_exit in 0 1; do
+  log="$work/deploy-$remote_exit.log"
+  set +e
+  out=$(PATH="$fake:$PATH" FAKE_LOG="$log" FAKE_REMOTE_EXIT=$remote_exit "$work"/repo/scripts/deploy.sh myserver arm64 2>&1)
+  code=$?
+  set -e
+  if [ "$code" -eq "$remote_exit" ]; then ok "deploy.sh exits $remote_exit with the server half"; else fail "deploy.sh exit $code, want $remote_exit: $out"; fi
+  dir=$(sed -n 's/^sudo bash \(.*\)\/deploy-remote\.sh$/\1/p' "$log" 2>/dev/null)
+  case "$dir" in
+    /tmp/palla-deploy.??????) ok "deploy.sh uses its own directory" ;;
+    *) fail "deploy.sh directory: '$dir' ($out)" ;;
+  esac
+  for f in palla-linux-arm64 backup.sh deploy-remote.sh; do
+    if grep -qx "$f" "$log"; then ok "deploy.sh copied $f"; else fail "deploy.sh did not copy $f"; fi
+  done
+  if [ -n "$dir" ] && [ ! -e "$dir" ]; then ok "deploy.sh removed its directory"; else fail "deploy.sh left '$dir'"; fi
+done
+
 # The Makefile must quote HOST so an empty one stays an argument.
-if make -n -C "$root" deploy HOST= 2>/dev/null | grep -q 'deploy.sh "" '; then ok "make deploy quotes HOST"; else fail "make deploy does not quote HOST"; fi
+if grep -q 'deploy.sh "" ' <<<"$(make -n -C "$root" deploy HOST= 2>/dev/null)"; then ok "make deploy quotes HOST"; else fail "make deploy does not quote HOST"; fi
 
 # The drop-in for a custom BACKUP_DIR resets ReadWritePaths before setting it.
 dropin=$("$root"/scripts/server-setup.sh --print-dropin /mnt/x/palla)

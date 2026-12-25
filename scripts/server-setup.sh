@@ -53,10 +53,10 @@ if ! id palla >/dev/null 2>&1; then
 fi
 
 # Database and role (peer authentication over the local socket).
-if ! sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'palla'" | grep -q 1; then
+if [ "$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'palla'")" != 1 ]; then
   sudo -u postgres createuser palla
 fi
-if ! sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'palla'" | grep -q 1; then
+if [ "$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'palla'")" != 1 ]; then
   sudo -u postgres createdb --owner palla palla
 fi
 
