@@ -1,6 +1,6 @@
 # Palla handoff
 
-Snapshot of where the project stands on 2026-12-20, `main` at `5bd52ff`. It's for whoever picks the work up next.
+Snapshot of where the project stands on 2026-12-24. It's for whoever picks the work up next.
 - [architecture.md](architecture.md) stays the source of truth for how things are built.
 - This file is a dated summary: progress, decisions, open items and how work gets merged.
 
@@ -17,7 +17,7 @@ Snapshot of where the project stands on 2026-12-20, `main` at `5bd52ff`. It's fo
 | Client gallery cleanup | Viewer fixes, Copy link on http, CSS nits, photo-order tiebreak, thin tests | PR #6 (`f205277`) |
 | M4: hardening and deploy | Strict JSON, Origin check, security headers, rate limits, background jobs, re-checking missing photos, capture times, `palla media rebuild`, expiring links, deploy files and scripts | PR #7 (`5bd52ff`) |
 
-**In progress:** M5, the first real deploy on the home server. It had no branch yet at this snapshot.
+**In progress:** M5, the first real deploy on the home server. The preparation is done: the server half was rehearsed on a clean Debian 13 container (setup, deploy, rollback of a broken binary, a failing backup, backup and restore, the rebuild command, a reboot), and [first-deploy.md](first-deploy.md) has the steps. What's left needs the real server, the production Google client, the tunnel and a phone.
 
 **After M5:** one combined review and test pass over M4 and M5, against their plans, plus edge cases. M4 was merged on green CI without a separate audit.
 
@@ -81,28 +81,14 @@ Snapshot of where the project stands on 2026-12-20, `main` at `5bd52ff`. It's fo
 
 ## Open items
 
-**Before or during M5**
-- The manual check on the home server from PR #7:
-  - set up the server and deploy;
-  - sign in and upload from a phone and the Mac;
-  - test a client link on cellular data (unlock, hearts, single download, zip and its capture times);
-  - trash and restore an original, then "Check again";
-  - delete media, then rebuild;
-  - run a backup and restore it into a scratch database;
-  - deploy a broken binary and confirm the rollback.
-- After the first deploy, run `palla media rebuild` once (the command is in the README), to fix capture times and sizes of photos uploaded before M4.
-- Architecture §10 has two "One-time setup" paragraphs to merge.
+**M5**
+- Follow [first-deploy.md](first-deploy.md), including its checks. Set the Google consent screen to "In production" first: in "Testing", refresh tokens expire after 7 days.
 
 **Deferred minors from M4** (full list in PR #7)
-- **Rebuild:** peak memory reaches about 1.4 GB at the 150 MP cap, and originals aren't byte-capped.
-- **Unlock:** `Retry-After` reports the fixed 12 s interval, not the exact wait.
-- **Viewer counter:** it can read "0 / n" after un-hearting the open photo while filtering.
-- **HTML pages:** unknown `/g/` subpaths and non-GET `/dl` requests still answer JSON instead of an HTML page.
-- **Jobs:** they mix Go and database clocks, and shutdown doesn't wait for them.
+- **Rebuild:** originals aren't byte-capped, only pixel-capped.
+- **Favorites:** each toggle makes one extra gallery lookup.
+- **Jobs:** they mix Go and database clocks (harmless while both run on one machine), and shutdown doesn't wait for them.
 - **Expiry boundary:** a millisecond window; a slug collision on a new link would be a 500.
-- **`deploy.sh`:** fixed `/tmp` paths.
-- **Expiry confirm:** its wording when today is picked.
-- **"New link" notice:** stays visible until reload.
 
 **Left as is in the client gallery cleanup** (PR #6)
 - A phone visitor who picked the grid sees the first tiles at full width on reload.
@@ -115,6 +101,7 @@ Snapshot of where the project stands on 2026-12-20, `main` at `5bd52ff`. It's fo
 **Tracked in the repo**
 - `README.md`: what Palla does, local development, running in production, configuration.
 - `docs/architecture.md`: design, data model, flows, security, deployment.
+- `docs/first-deploy.md`: checklist for the first deploy.
 
 **Local only** (git-ignored, on the main development machine)
 - Specs in `docs/superpowers/specs/`: `2026-12-18-client-gallery-and-proof-design.md` (approved and built).

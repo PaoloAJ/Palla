@@ -266,7 +266,7 @@ Client enters an email once per gallery (trimmed, lowercased, not verified in v1
 - Photographer deletes their account (typing their email to confirm) → revoke the Google token (a failure is logged and the delete continues), delete all their rows (cascades) and media, end the session; leave their Drive untouched.
 
 ### 8.8 Rebuilding copies
-`palla media rebuild [--gallery <id>]` (a subcommand of the same binary) downloads originals from Drive and regenerates the web-sized copies. Used after a disk loss or when sizes/quality change. This is why the media directory doesn't need backing up. It also refreshes each photo's width, height and `taken_at` from the original (EXIF `DateTimeOriginal` as wall clock, see §7), so run it once after the first M4 deploy to fix older photos. Run it as `sudo systemd-run --uid=palla --gid=palla -p EnvironmentFile=/etc/palla/palla.env --pty --wait /usr/local/bin/palla media rebuild [--gallery <id>]`: the env file is loaded only by systemd, so a plain `sudo -u palla palla media rebuild` has no configuration, and the command refuses to run as root (the copies would be unreadable by `palla serve`). A config or database setup failure prints only the error and exits 1, with no report line. Copies match the browser's: sizes `s` 400, `m` 1600, `l` 2560 on the long edge, never upscaled, JPEG quality 82, EXIF orientation applied, transparent pixels painted white. A trashed original marks the photo `missing` and the run continues; photographers whose Google access is revoked are skipped; the command exits non-zero if anything failed.
+`palla media rebuild [--gallery <id>]` (a subcommand of the same binary) downloads originals from Drive and regenerates the web-sized copies. Used after a disk loss or when sizes/quality change. This is why the media directory doesn't need backing up. It also refreshes each photo's width, height and `taken_at` from the original (EXIF `DateTimeOriginal` as wall clock, see §7), so run it once after the first M4 deploy to fix older photos. Run it as `sudo systemd-run --uid=palla --gid=palla -p EnvironmentFile=/etc/palla/palla.env --pty --wait /usr/local/bin/palla media rebuild [--gallery <id>]`: the env file is loaded only by systemd, so a plain `sudo -u palla palla media rebuild` has no configuration, and the command refuses to run as root (the copies would be unreadable by `palla serve`). A config or database setup failure prints only the error and exits 1, with no report line. Copies match the browser's: sizes `s` 400, `m` 1600, `l` 2560 on the long edge, never upscaled, JPEG quality 82, EXIF orientation applied, transparent pixels painted white. A trashed original marks the photo `missing` and the run continues; photographers whose Google access is revoked are skipped; the command exits non-zero if anything failed. Peak memory is about 500 MB on 24 MP originals, 650 MB on 45 MP and 1.2 GB at the 150 MP cap: only the large copy is scaled from the original, the smaller ones come from it, and memory is returned between photos.
 
 ## 9. Security
 
@@ -308,13 +308,13 @@ Decided: the `palla` binary runs under **systemd** on the home Debian server, Po
 | Database | Postgres 17, database + role `palla`, localhost only |
 | Tunnel | `cloudflared` service; public hostname `gallery.<domain>` → `http://127.0.0.1:8080` |
 
-**One-time setup:** copy `deploy/` and `scripts/` to the server and run `sudo LAN_CIDR=<lan>/<bits> scripts/server-setup.sh` (`LAN_CIDR` is the network allowed through the firewall, e.g. `192.168.1.0/24`). Optional `BACKUP_DIR=<path>` moves backups off the default; the script also installs and enables `palla-backup.timer`. `deploy.sh` doesn't refresh unit files, so re-run `server-setup.sh` whenever the units change.
+**One-time setup:** copy `deploy/` and `scripts/` to the server and run `sudo LAN_CIDR=<lan>/<bits> scripts/server-setup.sh` (`LAN_CIDR` is the network SSH is allowed from, e.g. `192.168.1.0/24`). It installs `postgresql` and `cloudflared`, creates the `palla` user, database and role, creates `/etc/palla` with a starting env file, installs the unit files, enables `palla-backup.timer`, `ufw` (deny all inbound, allow SSH from the LAN only) and `unattended-upgrades`. Optional `BACKUP_DIR=<path>` moves backups off the default. It is safe to run again; `deploy.sh` doesn't refresh unit files, so re-run it whenever the units change. [first-deploy.md](first-deploy.md) is the step-by-step checklist.
+
+**Google consent screen:** production needs its publishing status set to "In production". In "Testing", Google expires refresh tokens after 7 days, which would disconnect every photographer weekly.
 
 **`palla.service` essentials:** `User=palla`, `EnvironmentFile=/etc/palla/palla.env`, `ExecStart=/usr/local/bin/palla serve`, `Restart=on-failure`, `StateDirectory=palla`, plus hardening (`NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`).
 
-**One-time setup** (`scripts/server-setup.sh`, run once with sudo): install `postgresql` and `cloudflared`, create the `palla` user, database and role, create `/etc/palla`, install the unit files, enable `ufw` (deny all inbound, allow SSH from the LAN only) and `unattended-upgrades`.
-
-**Deploys** (`scripts/deploy.sh`, run from the Mac): build the web app → `CGO_ENABLED=0 GOOS=linux GOARCH=<server arch> go build` → `scp` the binary to the server → move the current one to `palla.prev`, swap the new one in → `systemctl restart palla`. The script also copies `backup.sh` to `/usr/local/lib/palla/` and takes a backup first (`systemctl start palla-backup`); if that fails, the deploy stops before touching the binary. After the restart it polls `http://127.0.0.1:8080/healthz` for up to 20 s; if that fails, it swaps `palla.prev` back, restarts and exits 1. Usage: `scripts/deploy.sh <ssh-host> [amd64|arm64]` or `make deploy HOST=<ssh-host> ARCH=<arch>`. Migrations run on start. Rollback = swap `palla.prev` back and restart.
+**Deploys** (`scripts/deploy.sh`, run from the Mac): build the web app → `CGO_ENABLED=0 GOOS=linux GOARCH=<server arch> go build` → `scp` the binary, `backup.sh` and `deploy-remote.sh` into a private temporary directory on the server (removed afterwards) → run `deploy-remote.sh` there with sudo: move the current one to `palla.prev`, swap the new one in → `systemctl restart palla`. It first installs `backup.sh` to `/usr/local/lib/palla/` and takes a backup (`systemctl start palla-backup`); if that fails, the deploy stops before touching the binary. After the restart it polls `http://127.0.0.1:8080/healthz` for up to 20 s; if that fails, it swaps `palla.prev` back, restarts and exits 1. Usage: `scripts/deploy.sh <ssh-host> [amd64|arm64]` or `make deploy HOST=<ssh-host> ARCH=<arch>`. Migrations run on start. Rollback = swap `palla.prev` back and restart.
 
 **Migrations stay additive within a release:** no drops or renames until a release whose code no longer uses the column. goose lets an older binary start against a newer schema, so `palla.prev` rollback keeps working. M4's `00004` only adds `photos.missing_checked_at` and an index. All dependencies are pure Go, so cross-compiling from the Mac needs no C toolchain.
 
@@ -350,6 +350,7 @@ palla/
   README.md
   docs/architecture.md
   docs/handoff.md          dated snapshot: progress, decisions, open items
+  docs/first-deploy.md     checklist for the first deploy
   go.mod
   Makefile                 dev, build, test, deploy shortcuts
   cmd/palla/               main: `palla serve`, `palla media rebuild`
@@ -379,7 +380,7 @@ palla/
     palla-backup.timer
     cloudflared.yml.example
     palla.env.example
-  scripts/                 server-setup.sh, deploy.sh, backup.sh, scripts_test.sh
+  scripts/                 server-setup.sh, deploy.sh, deploy-remote.sh, backup.sh, scripts_test.sh
   .github/workflows/ci.yml CI: web, Go (Postgres 17), sqlc diff and script tests on every PR
   .env.local.example       local dev config
 ```
