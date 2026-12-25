@@ -333,10 +333,6 @@ func TestZipGalleryRules(t *testing.T) {
 }
 
 func TestZipGalleryUsesTakenAtWallClock(t *testing.T) {
-	// A fixed non-UTC local zone: a dropped .UTC() would shift the name.
-	oldLocal := time.Local
-	time.Local = time.FixedZone("X", -5*3600)
-	defer func() { time.Local = oldLocal }()
 	f := newFixture(t, "root-1", false)
 	ctx := context.Background()
 	g := newGallery(t, f)

@@ -12,7 +12,37 @@ In the Google Cloud project, create a second OAuth client for production ("Palla
 
 ## 2. Server
 
-Needs Debian 13 (its packages include Postgres 17) and SSH access with sudo. Plan for about 1.5 GB of free memory while `palla media rebuild` runs on very large originals; a 24 MP photo needs about 500 MB. Normal serving needs far less.
+Plan for about 1.5 GB of free memory while `palla media rebuild` runs on very large originals; a 24 MP photo needs about 500 MB. Normal serving needs far less.
+
+### Install Debian
+
+Skip this if the server already runs Debian 13 (its packages include Postgres 17) with SSH and sudo. Installing erases the disk, so copy off anything worth keeping first.
+
+1. Write the Debian 13 `amd64` netinst image from <https://www.debian.org/download> to a USB stick, for example with balenaEtcher.
+2. In the server's BIOS, turn on starting by itself after a power cut ("Restore on AC power loss" or similar), then boot from the stick. Use a network cable, not Wi-Fi.
+3. In the installer:
+   - Hostname: `palla`.
+   - **Leave the root password empty.** The user you create then gets `sudo`; with a root password set, it doesn't.
+   - Partitioning: guided, entire disk, without encryption. An encrypted disk waits for its passphrase at every boot, so the site wouldn't come back by itself.
+   - Software: only "SSH server" and "standard system utilities", no desktop.
+4. In the router, reserve the server's address (DHCP reservation) so it doesn't change. `ip -4 addr` on the server shows it.
+
+On the Mac, add the server to `~/.ssh/config`, then copy your key over and check that both logins work:
+
+```
+Host palla
+  HostName 192.168.1.50
+  User <your user on the server>
+```
+
+```sh
+ssh-copy-id palla
+ssh -t palla 'sudo true && uname -m && cat /etc/debian_version'
+```
+
+The host name for the commands below is then `palla`.
+
+### Set it up
 
 From the Mac, in the repo:
 
@@ -34,16 +64,25 @@ Save a copy of this file in a password manager, away from the backups.
 
 ## 3. Tunnel
 
+The domain has to be on Cloudflare first: added to the account, with its nameservers pointing there.
+
+On the server, as your normal user. `login` prints a link; open it on the Mac and pick the domain. `create` prints the tunnel ID.
+
 ```sh
 cloudflared tunnel login
 cloudflared tunnel create palla
+sudo mkdir -p /etc/cloudflared
+sudo cp ~/.cloudflared/<tunnel-id>.json /etc/cloudflared/
+sudo cp ~/palla/deploy/cloudflared.yml.example /etc/cloudflared/config.yml
+sudo nano /etc/cloudflared/config.yml
 ```
 
-Copy `deploy/cloudflared.yml.example` to `/etc/cloudflared/config.yml`, fill in the tunnel ID and hostname, and move the credentials file `tunnel create` wrote to the path named there. Then:
+Fill in the tunnel ID (twice) and the hostname, then:
 
 ```sh
 cloudflared tunnel route dns palla <your hostname>
-sudo cloudflared service install
+sudo cloudflared --config /etc/cloudflared/config.yml service install
+systemctl status cloudflared
 ```
 
 ## 4. Deploy
