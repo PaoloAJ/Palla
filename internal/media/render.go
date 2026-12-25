@@ -26,9 +26,9 @@ func LongEdge(s Size) int { return longEdges[s] }
 
 // maxPixels bounds the decoded size of an original, so a file claiming more
 // than this is refused before it is decoded. Peak memory is well above the
-// decoded image itself because the resize also allocates a temporary buffer
-// (CatmullRom): about 330 MB for a 24 MP original, and about 1.4 GB at this
-// cap.
+// decoded image itself, because the resize (CatmullRom) allocates a temporary
+// buffer: a rebuild peaks at about 500 MB on 24 MP originals, 650 MB on 45 MP
+// and 1.2 GB at this cap.
 const maxPixels = 150_000_000
 
 var (
@@ -137,13 +137,44 @@ func Fit(w, h, longEdge int) (int, int) {
 func Render(img image.Image, longEdge int) image.Image {
 	b := img.Bounds()
 	w, h := Fit(b.Dx(), b.Dy(), longEdge)
+	return scale(img, w, h)
+}
+
+func scale(img image.Image, w, h int) image.Image {
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.Draw(dst, dst.Rect, image.NewUniform(color.White), image.Point{}, draw.Src)
-	draw.CatmullRom.Scale(dst, dst.Rect, img, b, draw.Over, nil)
+	draw.CatmullRom.Scale(dst, dst.Rect, img, img.Bounds(), draw.Over, nil)
 	return dst
 }
 
 // EncodeJPEG writes img as a JPEG at the browser's quality.
 func EncodeJPEG(w io.Writer, img image.Image) error {
 	return jpeg.Encode(w, img, &jpeg.Options{Quality: JPEGQuality})
+}
+
+// Copies renders every size of a stored image, upright for its EXIF
+// orientation. Only the large copy is scaled from the original; it is turned
+// upright afterwards, and the smaller ones are scaled from it, so the original
+// is never held twice and the resize buffer is allocated at full size once.
+func Copies(img image.Image, orientation int) map[Size]image.Image {
+	w, h := uprightSize(img, orientation)
+	large := Orient(Render(img, LongEdge(Large)), orientation)
+	copies := map[Size]image.Image{Large: large}
+	for _, size := range Sizes {
+		if size != Large {
+			// Sized from the original, not from the already rounded large copy.
+			cw, ch := Fit(w, h, LongEdge(size))
+			copies[size] = scale(large, cw, ch)
+		}
+	}
+	return copies
+}
+
+// uprightSize is the size of a stored image once turned upright.
+func uprightSize(img image.Image, orientation int) (w, h int) {
+	b := img.Bounds()
+	if orientation >= 5 && orientation <= 8 {
+		return b.Dy(), b.Dx()
+	}
+	return b.Dx(), b.Dy()
 }
