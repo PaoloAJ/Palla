@@ -127,11 +127,15 @@ func New(d Deps) http.Handler {
 		dl.GET("/gallery/:file", zipLimit(&zipGate{max: zipsAtOnce}, d.refuseTooMany),
 			rateLimit(limit(zipEvery, zipBurst), d.refuseTooMany), viewer, d.downloadGallery)
 		// A HEAD would fetch from Drive for nothing.
-		dl.HEAD("/photo/:photoId", d.dlHead)
-		dl.HEAD("/gallery/:file", d.dlHead)
+		dl.HEAD("/photo/:photoId", d.dlOnlyGet)
+		dl.HEAD("/gallery/:file", d.dlOnlyGet)
 	}
 
 	engine.NoMethod(func(c *gin.Context) {
+		if d.Client != nil && underPrefix(c.Request.URL.Path, "/dl/") {
+			d.dlOnlyGet(c)
+			return
+		}
 		abortJSON(c, http.StatusMethodNotAllowed, "method_not_allowed")
 	})
 	engine.NoRoute(spa(d.Web, d.Client))

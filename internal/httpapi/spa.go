@@ -19,21 +19,26 @@ var serverPrefixes = []string{"/api/", "/auth/", "/img/", "/dl/", "/g/"}
 // every other GET path gets index.html so client-side routes work on reload.
 // Gin runs NoRoute with the status preset to 404, so every success path here
 // sets its status explicitly.
-// pages, when set, answers unknown /dl paths with the HTML not-found page.
+// pages, when set, answers paths a person may have mistyped with the HTML
+// not-found page: anything unknown under /dl, and page loads under /g.
 func spa(web fs.FS, pages *clientpage.Pages) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		r := c.Request
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		load := r.Method == http.MethodGet || r.Method == http.MethodHead
+		if pages != nil && (underPrefix(r.URL.Path, "/dl/") || load && underPrefix(r.URL.Path, "/g/")) {
+			pages.NotFound(c.Writer, r)
+			// A HEAD writes no body, and Gin would fill an unwritten 404 with
+			// its own plain-text one.
+			c.Writer.WriteHeaderNow()
+			c.Abort()
+			return
+		}
+		if !load {
 			abortJSON(c, http.StatusNotFound, "not_found")
 			return
 		}
 		for _, p := range serverPrefixes {
-			if p == "/dl/" && pages != nil && (strings.HasPrefix(r.URL.Path, p) || r.URL.Path == "/dl") {
-				pages.NotFound(c.Writer, r)
-				c.Abort()
-				return
-			}
-			if strings.HasPrefix(r.URL.Path, p) || r.URL.Path == strings.TrimSuffix(p, "/") {
+			if underPrefix(r.URL.Path, p) {
 				abortJSON(c, http.StatusNotFound, "not_found")
 				return
 			}
@@ -72,4 +77,10 @@ func spa(web fs.FS, pages *clientpage.Pages) gin.HandlerFunc {
 		c.Header("Cache-Control", "no-cache")
 		c.Data(http.StatusOK, "text/html; charset=utf-8", index)
 	}
+}
+
+// underPrefix reports whether path is under prefix ("/dl/"), or is the prefix
+// without its trailing slash.
+func underPrefix(path, prefix string) bool {
+	return strings.HasPrefix(path, prefix) || path == strings.TrimSuffix(prefix, "/")
 }

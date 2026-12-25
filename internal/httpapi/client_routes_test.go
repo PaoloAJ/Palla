@@ -49,3 +49,17 @@ func TestClientGalleryRoutes(t *testing.T) {
 		t.Errorf("GET /g/unknownslug1: %d %q %s", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
 	}
 }
+
+// A mistyped or shortened gallery link gets the page, not JSON. The gallery's
+// JSON endpoints keep answering their script in JSON.
+func TestUnknownGalleryPathsAreHTML404(t *testing.T) {
+	e := newEnv(t)
+	for _, path := range []string{"/g", "/g/", "/g/unknownslug1/extra", "/g/unknownslug1/favorites"} {
+		expectPage(t, e.do(nil, "GET", path, nil), http.StatusNotFound, notFoundText)
+		if rec := e.do(nil, "HEAD", path, nil); rec.Code != http.StatusNotFound || rec.Body.Len() != 0 {
+			t.Errorf("HEAD %s: %d with %d body bytes, want 404 and none", path, rec.Code, rec.Body.Len())
+		}
+	}
+	e.expect(t, e.do(nil, "PUT", "/g/unknownslug1/extra", nil), http.StatusNotFound, "not_found")
+	e.expect(t, e.do(nil, "GET", "/g/unknownslug1/visitor", nil), http.StatusMethodNotAllowed, "method_not_allowed")
+}

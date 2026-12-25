@@ -47,11 +47,12 @@ func newUnlockLimiter(now func() time.Time) *unlockLimiter {
 	return &unlockLimiter{now: now, entries: map[limitKey]*limitEntry{}}
 }
 
-// Begin starts a password attempt by ip on the gallery. It reports false when
-// the client has no attempt left. Otherwise the caller checks the password and
+// Begin starts a password attempt by ip on the gallery. When the client has no
+// attempt left it reports false and how long until one is back, counting
+// attempts still being checked as spent. Otherwise the caller checks the password and
 // then calls end exactly once: end(true) spends the attempt (wrong password),
 // end(false) gives it back.
-func (l *unlockLimiter) Begin(ip, galleryID string) (end func(wrong bool), ok bool) {
+func (l *unlockLimiter) Begin(ip, galleryID string) (end func(wrong bool), retryAfter time.Duration, ok bool) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -72,8 +73,8 @@ func (l *unlockLimiter) Begin(ip, galleryID string) (end func(wrong bool), ok bo
 		l.entries[k] = e
 	}
 	e.last = now
-	if e.lim.TokensAt(now)-float64(e.held) < 1 {
-		return nil, false
+	if left := e.lim.TokensAt(now) - float64(e.held); left < 1 {
+		return nil, untilToken(left, unlockEvery), false
 	}
 	e.held++
 	return func(wrong bool) {
@@ -86,7 +87,7 @@ func (l *unlockLimiter) Begin(ip, galleryID string) (end func(wrong bool), ok bo
 			// The held token is still there: only this attempt could spend it.
 			e.lim.AllowN(now, 1)
 		}
-	}, true
+	}, 0, true
 }
 
 func (l *unlockLimiter) size() int {
@@ -210,10 +211,14 @@ func (l *keyedLimiter) Allow(key string) (ok bool, retryAfter time.Duration) {
 	if e.lim.AllowN(now, 1) {
 		return true, 0
 	}
-	// Rounded to the millisecond so float error doesn't turn 2s into
-	// 2.000000001s (and a Retry-After of 3).
-	missing := 1 - e.lim.TokensAt(now)
-	return false, time.Duration(missing * float64(l.every)).Round(time.Millisecond)
+	return false, untilToken(e.lim.TokensAt(now), l.every)
+}
+
+// untilToken is how long a bucket holding tokens (less than one) needs to
+// refill to one, at one token every `every`. It is rounded to the millisecond
+// so float error doesn't turn 2s into 2.000000001s (and a Retry-After of 3).
+func untilToken(tokens float64, every time.Duration) time.Duration {
+	return time.Duration((1 - tokens) * float64(every)).Round(time.Millisecond)
 }
 
 func (l *keyedLimiter) size() int {
