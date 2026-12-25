@@ -120,3 +120,24 @@ func TestDlUnknownPathsAreHTML404(t *testing.T) {
 		}
 	}
 }
+
+// People follow /dl links in a browser, so every answer there is a page,
+// whatever the method.
+func TestDlOtherMethodsAreHTML(t *testing.T) {
+	e := newEnv(t)
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		text         string
+	}{
+		{"POST", "/dl/photo/x", http.StatusMethodNotAllowed, "Method not allowed"},
+		{"PUT", "/dl/gallery/x.zip", http.StatusMethodNotAllowed, "Method not allowed"},
+		{"POST", "/dl/x", http.StatusNotFound, "Gallery not found"},
+	} {
+		rec := e.do(nil, tc.method, tc.path, nil)
+		expectPage(t, rec, tc.status, tc.text)
+		if a := rec.Header().Get("Allow"); tc.status == http.StatusMethodNotAllowed && a != "GET" {
+			t.Errorf("%s %s Allow = %q, want GET", tc.method, tc.path, a)
+		}
+	}
+}

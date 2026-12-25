@@ -62,7 +62,7 @@ export default function GallerySettingsPage() {
       const updated = await api.updateSettings(id, patch)
       // A newer save has started; its response is the one to show.
       if (mine !== latest.current) return false
-      if (updated.slug !== shownSlug.current) setRotated(true)
+      setRotated(updated.slug !== shownSlug.current)
       shownSlug.current = updated.slug
       setGallery(updated)
       return true
@@ -78,10 +78,12 @@ export default function GallerySettingsPage() {
     const m = /^(\d{4})-\d{2}-\d{2}$/.exec(value)
     if (!m || Number(m[1]) < 2000) return
     // Today or earlier closes the gallery, and a later date then gives it a new link.
+    const today = localToday()
+    const closes = value === today ? 'from midnight tonight' : 'right away'
     if (
-      value <= localToday() &&
+      value <= today &&
       !window.confirm(
-        'Clients will see Not found from that day, and opening the gallery again later gives it a new link. Save this date?',
+        `Clients will see Not found ${closes}, and opening the gallery again later gives it a new link. Save this date?`,
       )
     ) {
       setDateDraft(null)
@@ -108,6 +110,7 @@ export default function GallerySettingsPage() {
     try {
       const updated = await api.newLink(id)
       if (mine === latest.current) {
+        setRotated(false)
         shownSlug.current = updated.slug
         setGallery(updated)
       }

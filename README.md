@@ -38,6 +38,7 @@ Share a gallery link with a client. They browse a fast photo grid, pick favorite
 ```
 docs/architecture.md   design and decisions
 docs/handoff.md        current progress, decisions and open items
+docs/first-deploy.md   checklist for the first deploy
 cmd/palla/             entry point (serve, media rebuild)
 internal/              server code: httpapi, clientpage, auth, google, gallery, media,
                        download, account, jobs, secret, config, db (sqlc)
@@ -78,6 +79,8 @@ Google setup for dev: create a separate OAuth client ("Palla dev", type Web appl
 Branch off `main` and open a pull request. `main` only accepts a merge once all four CI checks pass: web tests and build, Go tests and build (against PostgreSQL 17), generated queries up to date (`sqlc diff`), and the server script tests. After editing `db/queries` or `db/migrations`, run `make sqlc` and commit the generated code. Keep commit messages plain and imperative.
 
 ## Running in production
+
+First time? Follow [docs/first-deploy.md](docs/first-deploy.md), which also covers the Google client, the tunnel and what to check afterwards.
 
 - **One-time:** copy the repo's `deploy/` and `scripts/` to the Debian server and run `sudo LAN_CIDR=192.168.1.0/24 scripts/server-setup.sh`. It installs Postgres and cloudflared, creates the `palla` user and database, installs the systemd units and the nightly backup timer, and enables the firewall. Add `BACKUP_DIR=<path>` to keep dumps somewhere other than `/var/backups/palla`. Then fill in `/etc/palla/palla.env` (see `deploy/palla.env.example`) and set up the tunnel (`deploy/cloudflared.yml.example`).
 - **Deploy** from the Mac: `scripts/deploy.sh <ssh-host> [amd64|arm64]` (or `make deploy HOST=<ssh-host> ARCH=<arch>`). It builds, takes a database backup, swaps the binary in, checks `/healthz` and rolls back to `palla.prev` if it fails.

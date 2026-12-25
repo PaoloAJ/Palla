@@ -313,6 +313,35 @@ test('viewer counts only favorites while filtering', () => {
   expect(counter()).toContain('1 / 2')
 })
 
+test('an open photo that is not a favorite counts among all photos while filtering', () => {
+  create()
+  const grid = document.getElementById('photos') as HTMLElement
+  document.querySelectorAll('li:not(.grid-end)').forEach((li, i) => {
+    li.insertAdjacentHTML('beforeend', `<button class="heart" aria-pressed="${i !== 0}"></button>`)
+  })
+  grid.dataset.filter = 'favorites'
+  clickTile(0)
+  expect(counter()).toContain('1 / 3')
+  button('Next').click()
+  expect(counter()).toContain('1 / 2')
+})
+
+test('the counter follows favorites that change while the viewer is open', async () => {
+  create()
+  const grid = document.getElementById('photos') as HTMLElement
+  document.querySelectorAll('li:not(.grid-end)').forEach((li) => {
+    li.insertAdjacentHTML('beforeend', `<button class="heart" aria-pressed="true"></button>`)
+  })
+  grid.dataset.filter = 'favorites'
+  clickTile(1)
+  expect(counter()).toContain('2 / 3')
+  // As when the server refuses a heart and the page puts it back.
+  document.querySelectorAll('.heart')[2].setAttribute('aria-pressed', 'false')
+  await Promise.resolve()
+  expect(counter()).toContain('2 / 2')
+  expect(button('Next').disabled).toBe(true)
+})
+
 test('the Download link follows the open photo when downloads are on', () => {
   create(undefined, 'true')
   clickTile(1)

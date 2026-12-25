@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -134,6 +135,12 @@ func TestUnlockRateLimit(t *testing.T) {
 	expectPage(t, limited, http.StatusTooManyRequests, lockedText, limitedText)
 	if got := limited.Header().Get("Retry-After"); got != "12" {
 		t.Errorf("Retry-After = %q, want 12", got)
+	}
+	e.clock.advance(9 * time.Second)
+	limited = e.unlock(nil, slug, "wrong-password")
+	expectPage(t, limited, http.StatusTooManyRequests, lockedText, limitedText)
+	if got := limited.Header().Get("Retry-After"); got != "3" {
+		t.Errorf("Retry-After 9 s later = %q, want 3", got)
 	}
 	rec := e.unlock(nil, slug, galleryPassword)
 	expectPage(t, rec, http.StatusTooManyRequests, limitedText)

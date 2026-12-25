@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/debug"
 
 	"github.com/google/uuid"
 
@@ -61,6 +62,10 @@ func (r *Rebuilder) Run(ctx context.Context, galleryID *uuid.UUID) (Report, erro
 			continue
 		}
 		err := r.rebuild(ctx, p)
+		// Hand the photo's buffers back before the next one is read. Left to
+		// the collector's own pace, two or three photos' worth pile up, which
+		// is hundreds of MB on a server that also runs Postgres.
+		debug.FreeOSMemory()
 		switch {
 		case err == nil:
 			rep.Rebuilt++
@@ -99,12 +104,12 @@ func (r *Rebuilder) rebuild(ctx context.Context, p db.ListPhotosForRebuildRow) e
 	if err != nil {
 		return err
 	}
-	img = Orient(img, orientation)
-	b := img.Bounds() // within int32: Decode caps the pixel count
+	w, h := uprightSize(img, orientation) // within int32: Decode caps the pixel count
+	copies := Copies(img, orientation)
 	var buf bytes.Buffer
 	for _, size := range Sizes {
 		buf.Reset()
-		if err := EncodeJPEG(&buf, Render(img, LongEdge(size))); err != nil {
+		if err := EncodeJPEG(&buf, copies[size]); err != nil {
 			return fmt.Errorf("encode %s: %w", size, err)
 		}
 		if err := r.Store.Write(p.GalleryID, p.ID, size, &buf); err != nil {
@@ -112,6 +117,6 @@ func (r *Rebuilder) rebuild(ctx context.Context, p db.ListPhotosForRebuildRow) e
 		}
 	}
 	return r.Q.UpdatePhotoShape(ctx, db.UpdatePhotoShapeParams{
-		ID: p.ID, Width: int32(b.Dx()), Height: int32(b.Dy()), TakenAt: takenAt,
+		ID: p.ID, Width: int32(w), Height: int32(h), TakenAt: takenAt,
 	})
 }

@@ -258,10 +258,22 @@ describe('GallerySettingsPage', () => {
     await renderPage()
     fireEvent.change(screen.getByLabelText('Open until'), { target: { value: '2020-01-01' } })
     expect(confirm).toHaveBeenCalledWith(
-      'Clients will see Not found from that day, and opening the gallery again later gives it a new link. Save this date?',
+      'Clients will see Not found right away, and opening the gallery again later gives it a new link. Save this date?',
     )
     expect(patches(f)).toEqual([])
     expect(screen.getByLabelText('Open until')).toHaveValue('')
+  })
+
+  it('says the gallery stays open until midnight when today is picked', async () => {
+    const f = stub()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await renderPage()
+    const input = screen.getByLabelText('Open until')
+    fireEvent.change(input, { target: { value: input.getAttribute('min') } })
+    expect(confirm).toHaveBeenCalledWith(
+      'Clients will see Not found from midnight tonight, and opening the gallery again later gives it a new link. Save this date?',
+    )
+    expect(patches(f)).toEqual([])
   })
 
   it('saves a past date once confirmed', async () => {
@@ -291,6 +303,26 @@ describe('GallerySettingsPage', () => {
     fireEvent.change(screen.getByLabelText('Open until'), { target: { value: '2099-12-31' } })
     expect(await screen.findByText('This gallery has a new link.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /\/g\/rotated12345/ })).toBeInTheDocument()
+  })
+
+  it('drops the new link notice after the next save', async () => {
+    stub({ ...base, slug: 'oldslug12345' }, { slug: 'rotated12345' })
+    await renderPage()
+    fireEvent.change(screen.getByLabelText('Open until'), { target: { value: '2099-12-31' } })
+    expect(await screen.findByText('This gallery has a new link.')).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText('Let clients download photos'))
+    await waitFor(() => expect(screen.queryByText('This gallery has a new link.')).not.toBeInTheDocument())
+  })
+
+  it('drops the new link notice once another link is made', async () => {
+    stub({ ...base, slug: 'oldslug12345' }, { slug: 'rotated12345' })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await renderPage()
+    fireEvent.change(screen.getByLabelText('Open until'), { target: { value: '2099-12-31' } })
+    expect(await screen.findByText('This gallery has a new link.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Make a new link' }))
+    expect(await screen.findByRole('link', { name: /\/g\/newslug12345/ })).toBeInTheDocument()
+    expect(screen.queryByText('This gallery has a new link.')).not.toBeInTheDocument()
   })
 
   it('marks the shown link as expired', async () => {

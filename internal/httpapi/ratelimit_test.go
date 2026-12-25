@@ -37,7 +37,7 @@ func (c *fakeClock) advance(d time.Duration) {
 
 // try makes one password attempt: wrong says how it turned out.
 func try(l *unlockLimiter, ip, gallery string, wrong bool) bool {
-	end, ok := l.Begin(ip, gallery)
+	end, _, ok := l.Begin(ip, gallery)
 	if ok {
 		end(wrong)
 	}
@@ -120,13 +120,13 @@ func TestLimiterHoldsAttemptsInFlight(t *testing.T) {
 
 	var ends []func(bool)
 	for i := 0; i < 5; i++ {
-		end, ok := l.Begin("1.2.3.4", "g1")
+		end, _, ok := l.Begin("1.2.3.4", "g1")
 		if !ok {
 			t.Fatalf("parallel attempt %d refused within the burst", i+1)
 		}
 		ends = append(ends, end)
 	}
-	if _, ok := l.Begin("1.2.3.4", "g1"); ok {
+	if _, _, ok := l.Begin("1.2.3.4", "g1"); ok {
 		t.Fatal("6th parallel attempt allowed")
 	}
 	// An entry with attempts in flight isn't dropped as idle.
@@ -140,6 +140,30 @@ func TestLimiterHoldsAttemptsInFlight(t *testing.T) {
 	}
 	if !try(l, "1.2.3.4", "g1", true) {
 		t.Fatal("refused after the parallel attempts were right")
+	}
+}
+
+// A refusal says how long until an attempt comes back, not just the refill
+// interval.
+func TestLimiterReportsExactWait(t *testing.T) {
+	clock := &fakeClock{t: time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)}
+	l := newUnlockLimiter(clock.now)
+	for i := 0; i < 5; i++ {
+		try(l, "1.2.3.4", "g1", true)
+	}
+	for _, tc := range []struct{ after, want time.Duration }{
+		{0, 12 * time.Second},
+		{7 * time.Second, 5 * time.Second},
+		{4 * time.Second, time.Second},
+	} {
+		clock.advance(tc.after)
+		if _, wait, ok := l.Begin("1.2.3.4", "g1"); ok || wait != tc.want {
+			t.Errorf("Begin = %v, %v; want a refusal with %v to wait", wait, ok, tc.want)
+		}
+	}
+	clock.advance(time.Second)
+	if !try(l, "1.2.3.4", "g1", true) {
+		t.Error("refused after the reported wait")
 	}
 }
 
