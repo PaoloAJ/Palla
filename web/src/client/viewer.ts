@@ -57,8 +57,11 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     return -1
   }
 
-  // While filtering, the counter counts favorites only.
-  function favoritePosition(i: number): string {
+  // While filtering, the counter counts favorites only. A photo that isn't one
+  // (just un-hearted, or opened from a link) has no place among them, so it
+  // counts among all photos.
+  function position(i: number): string {
+    if (!filtered() || !visible(i)) return `${i + 1} / ${links.length}`
     let at = 0
     let total = 0
     for (let n = 0; n < links.length; n++) {
@@ -69,15 +72,26 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     return `${at} / ${total}`
   }
 
+  function refreshBar() {
+    count.textContent = position(current)
+    prevButton.disabled = neighbor(current, -1) === -1
+    nextButton.disabled = neighbor(current, 1) === -1
+    if (document.activeElement instanceof HTMLButtonElement && document.activeElement.disabled) closeButton.focus()
+  }
+
+  // Hearts can change under an open viewer: a refused one is put back when the
+  // server answers.
+  const hearts = new MutationObserver(() => {
+    if (!el.hidden) refreshBar()
+  })
+  hearts.observe(grid, { subtree: true, attributeFilter: ['aria-pressed'] })
+
   function show(i: number) {
     const changed = current !== -1 && !el.hidden
     current = i
     img.srcset = srcset(id(i))
     img.alt = links[i].querySelector('img')?.alt ?? ''
-    count.textContent = filtered() ? favoritePosition(i) : `${i + 1} / ${links.length}`
     download?.setAttribute('href', '/dl/photo/' + id(i))
-    prevButton.disabled = neighbor(i, -1) === -1
-    nextButton.disabled = neighbor(i, 1) === -1
     if (changed) {
       // Restart the photo-change fade.
       img.classList.remove('viewer-change')
@@ -90,7 +104,7 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
       pre.sizes = '100vw'
       pre.srcset = srcset(id(n))
     }
-    if (document.activeElement instanceof HTMLButtonElement && document.activeElement.disabled) closeButton.focus()
+    refreshBar()
   }
 
   function reveal(i: number) {
@@ -221,6 +235,7 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
 
   // Removes the dialog and every listener outside it; history is left as is.
   function destroy() {
+    hearts.disconnect()
     document.removeEventListener('keydown', onKey)
     grid.removeEventListener('click', onGridClick)
     window.removeEventListener('popstate', onPop)
