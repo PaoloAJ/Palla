@@ -176,7 +176,7 @@ Branch off `main` and open a pull request. It can be merged once four checks pas
 
 ## License
 
-Copyright (C) 2026 Paolo Villanueva.
+Copyright (C) 2026 Anilov Villanueva.
 
 Palla is free software under the [GNU Affero General Public License, version 3](LICENSE). You can run it, change it and share it. If you share a changed version, or let people use one over the internet, you have to offer them its source code under the same license.
 
