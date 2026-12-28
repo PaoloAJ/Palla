@@ -1,6 +1,6 @@
 # Palla handoff
 
-Snapshot of where the project stands on 2026-12-24. It's for whoever picks the work up next.
+Snapshot of where the project stands on 2026-12-28. It's for whoever picks the work up next.
 - [architecture.md](architecture.md) stays the source of truth for how things are built.
 - This file is a dated summary: progress, decisions, open items and how work gets merged.
 
@@ -16,10 +16,13 @@ Snapshot of where the project stands on 2026-12-24. It's for whoever picks the w
 | Dev fix | `WEB_DEV` so client pages load from Vite in local dev | PR #5 (`f106c68`) |
 | Client gallery cleanup | Viewer fixes, Copy link on http, CSS nits, photo-order tiebreak, thin tests | PR #6 (`f205277`) |
 | M4: hardening and deploy | Strict JSON, Origin check, security headers, rate limits, background jobs, re-checking missing photos, capture times, `palla media rebuild`, expiring links, deploy files and scripts | PR #7 (`5bd52ff`) |
+| M5: first deploy | Production Google client, server, tunnel; live at palla.anilov.dev since 2026-12-27. Setup steps, a health check that works on a shared server, a privacy policy | PRs #9, #10, #11, #12 |
+| Landing page | A public page at `/`; the app starts at `/galleries` | PR #13 (`defd85b`) |
+| Sharper photos | Larger, sharper copies and picks by screen size | PR #14 (`c343cdd`) |
+| App screens | Reworked photographer's screens, clearer hearts, picks counted per gallery | PR #15 (`b1e7d6e`) |
+| License | AGPL, version 3 | PR #16 (`2300cd3`) |
 
-**In progress:** M5, the first real deploy on the home server. The preparation is done: the server half was rehearsed on a clean Debian 13 container (setup, deploy, rollback of a broken binary, a failing backup, backup and restore, the rebuild command, a reboot), and [first-deploy.md](first-deploy.md) has the steps. What's left needs the real server, the production Google client, the tunnel and a phone.
-
-**After M5:** one combined review and test pass over M4 and M5, against their plans, plus edge cases. M4 was merged on green CI without a separate audit.
+**Next:** the checks from [first-deploy.md](first-deploy.md) that need real use (a phone on cellular data, a missing original, a restored backup), then one combined review and test pass over M4 and M5, against their plans, plus edge cases. M4 was merged on green CI without a separate audit.
 
 ## How work gets merged
 
@@ -82,7 +85,7 @@ Snapshot of where the project stands on 2026-12-24. It's for whoever picks the w
 ## Open items
 
 **M5**
-- Follow [first-deploy.md](first-deploy.md), including its checks. Set the Google consent screen to "In production" first: in "Testing", refresh tokens expire after 7 days.
+- Finish the real-use checks in [first-deploy.md](first-deploy.md), and the combined review above.
 
 **Deferred minors from M4** (full list in PR #7)
 - **Rebuild:** originals aren't byte-capped, only pixel-capped.
@@ -93,24 +96,13 @@ Snapshot of where the project stands on 2026-12-24. It's for whoever picks the w
 **Left as is in the client gallery cleanup** (PR #6)
 - A phone visitor who picked the grid sees the first tiles at full width on reload.
 
-**Plans with open steps**
-- The client gallery plan's two manual browser checks have no recorded result.
+**Client gallery**
+- Two manual browser checks from its plan have no recorded result.
 
 ## Documents
 
-**Tracked in the repo**
-- `README.md`: what Palla does, local development, running in production, configuration.
+- `README.md`: what Palla does, how to run it on a computer or a server, settings.
 - `docs/architecture.md`: design, data model, flows, security, deployment.
 - `docs/first-deploy.md`: checklist for the first deploy.
 
-**Local only** (git-ignored, on the main development machine)
-- Specs in `docs/superpowers/specs/`: `2026-12-18-client-gallery-and-proof-design.md` (approved and built).
-- Plans in `docs/superpowers/plans/`, each with a status line at the top:
-
-| Plan | Status |
-|---|---|
-| `2026-12-14-m1-foundation-and-sign-in.md` | done |
-| `2026-12-18-m2-galleries-and-upload.md` | done |
-| `2026-12-19-proof-and-client-gallery.md` | done; two manual checks unrecorded |
-| `2026-12-19-m3-client-access-favorites-downloads-deletes.md` | done |
-| `2026-12-20-m4-hardening-and-deploy.md` | done; the server check is part of M5 |
+Each milestone's plan is kept outside the repository, on the main development machine.

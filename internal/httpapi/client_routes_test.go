@@ -80,7 +80,7 @@ func TestPrivacyIsPublic(t *testing.T) {
 func TestLandingPage(t *testing.T) {
 	e := newEnv(t)
 	rec := e.do(nil, "GET", "/", nil)
-	expectPage(t, rec, http.StatusOK, "Your photos, their")
+	expectPage(t, rec, http.StatusOK, "Send the photos.")
 	if body := rec.Body.String(); !strings.Contains(body, `href="/auth/google"`) || strings.Contains(body, `href="/galleries"`) {
 		t.Error("signed out: want the sign-in links and none to /galleries")
 	}

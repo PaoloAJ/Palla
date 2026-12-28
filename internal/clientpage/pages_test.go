@@ -659,13 +659,34 @@ func TestLandingOptionalParts(t *testing.T) {
 	p := newPages(t, &fakeGalleries{}, built)
 	p.Landing = DevLanding()
 	body := landingBody(t, p, false)
-	mustNotContain(t, body, "open source", "Source code", "mailto:", "noindex", "/src/client/main.ts")
-	mustContain(t, body, `src="/src/landing/main.ts"`, `src="/src/landing/photos/mountains-1600.webp"`,
+	mustNotContain(t, body, "open source", "GitHub", "mailto:", "noindex", "/src/client/main.ts")
+	mustContain(t, body, `src="/src/landing/main.ts"`, `src="/src/landing/photos/DSC07740-1200.webp"`,
 		`<link rel="canonical" href="https://palla.example/">`, `href="/privacy"`)
 
 	p.Source, p.Contact = "https://code.example/palla", "hello@palla.example"
-	mustContain(t, landingBody(t, p, false), "Palla is open source", `<a href="https://code.example/palla">Source code</a>`,
+	mustContain(t, landingBody(t, p, false), "Palla is open source", `<a href="https://code.example/palla">GitHub</a>`,
 		`href="mailto:hello@palla.example"`)
+}
+
+// The page starts with a few photos picked, and the hearts, the count and the
+// filenames have to agree before its script runs.
+func TestLandingSample(t *testing.T) {
+	p := newPages(t, &fakeGalleries{}, built)
+	p.Landing = DevLanding()
+	body := landingBody(t, p, false)
+	n := (landing{}).Picked()
+	if n == 0 || n == len(samples) {
+		t.Fatalf("%d of %d photos start out picked", n, len(samples))
+	}
+	mustContain(t, body, fmt.Sprintf("Favorites (%d)", n), fmt.Sprintf("%d photos</span>", n))
+	for _, s := range samples {
+		hidden := " hidden"
+		if s.Picked {
+			hidden = ""
+		}
+		mustContain(t, body, fmt.Sprintf(`data-name="%s.jpg" aria-pressed="%t"`, s.Name, s.Picked),
+			fmt.Sprintf("<li%s>%s.jpg</li>", hidden, s.Name))
+	}
 }
 
 // Every photo the template names has to be in the source tree, or a built

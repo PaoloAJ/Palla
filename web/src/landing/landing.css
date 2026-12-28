@@ -24,8 +24,14 @@ h2 {
   text-wrap: balance;
 }
 
+h1 {
+  font-size: clamp(3.25rem, 8vw, 7.25rem);
+  line-height: 0.96;
+  letter-spacing: -0.01em;
+}
+
 h2 {
-  font-size: clamp(2.5rem, 5.4vw, 5rem);
+  font-size: clamp(2.5rem, 5vw, 4.5rem);
   line-height: 1;
 }
 
@@ -34,9 +40,29 @@ p {
   text-wrap: pretty;
 }
 
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 img {
   display: block;
   max-width: 100%;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 .wide {
@@ -46,32 +72,22 @@ img {
   padding-inline: clamp(1rem, 4.5vw, 4rem);
 }
 
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(27.5rem, 100%), 1fr));
+  gap: 1.75rem 4rem;
+}
+
 .lead {
   max-width: 32rem;
   font-size: 1.1875rem;
 }
 
-/* The two photographs with words on them keep these colors in light and dark:
-   the words have to read against the photo, not the page. */
-.hero {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: clamp(640px, 62vw, 980px);
-  color: #1c1a22;
-}
-
-.hero > img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 62% 40%;
-}
-
-.hero > div {
-  position: relative;
+.start {
+  display: inline-block;
+  padding: 0.875rem 1.5rem;
+  background: var(--plum);
+  color: var(--on-plum);
 }
 
 .bar {
@@ -82,14 +98,14 @@ img {
   padding-top: 1.25rem;
 }
 
-.bar a,
-.bar .theme-control button {
-  min-height: 44px;
-}
-
 .bar a {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
+}
+
+.bar .theme-control button {
+  min-height: 44px;
 }
 
 .bar .wordmark {
@@ -100,202 +116,183 @@ img {
   line-height: 1.2;
 }
 
-.bar .theme-control,
-.bar .theme-control button {
-  color: inherit;
+.intro {
+  align-items: end;
+  padding-block: clamp(3rem, 7vw, 6.5rem) clamp(2rem, 4vw, 3.5rem);
 }
 
-.hero h1 {
-  padding-top: clamp(1.25rem, 3vw, 3rem);
-  font-size: clamp(3.125rem, 9.4vw, 9.25rem);
-  line-height: 0.92;
-  letter-spacing: -0.015em;
-}
-
-.hero-foot {
+.intro > div {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 1.375rem;
-  margin-top: auto;
-  padding-bottom: clamp(1.75rem, 4vw, 3.5rem);
-  color: #fff;
+  gap: 1.5rem;
 }
 
-.hero-foot p {
-  max-width: 27rem;
-  font-size: clamp(1.125rem, 1.5vw, 1.3125rem);
-}
-
-.on-photo {
-  display: inline-block;
-  padding: 0.875rem 1.5rem;
-  background: #f6f4f1;
-  color: #1c1a22;
-}
-
-.upload {
-  padding-block: clamp(4.5rem, 9vw, 8.75rem);
-}
-
-.pair {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
-  gap: 1.25rem 4rem;
-  align-items: end;
-}
-
-.upload .pair {
-  padding-bottom: 2rem;
-}
-
-.upload img {
-  width: 100%;
-  height: clamp(300px, 52vw, 820px);
-  object-fit: cover;
-}
-
-.heart-section {
+.sample-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 2.5rem 4rem;
+  align-items: baseline;
+  gap: 0.25rem 1.5rem;
+  padding-block: 0.875rem;
+  border-top: 1px solid var(--line);
 }
 
-.heart-section > div {
-  flex: 1 1 340px;
-  max-width: 30rem;
+.sample-head p:first-child {
+  margin-right: auto;
 }
 
-.heart-section .lead {
-  padding-top: 1.125rem;
+#favorites {
+  color: var(--plum);
 }
 
-.picks {
-  flex: 2 1 480px;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.sample ul {
+  display: flex;
+  flex-wrap: wrap;
   gap: 4px;
-  align-items: start;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
-.picks li {
+/* Each row holds one landscape photo and two portraits: widths go by shape, so
+   their heights match. */
+.sample li {
   position: relative;
+  flex: var(--r) 1 calc((100% - 9px) * var(--r) / 2.8334);
+  aspect-ratio: var(--r);
 }
 
-.picks li:nth-child(2) {
-  margin-top: clamp(1.5rem, 5vw, 5rem);
+.sample .landscape {
+  --r: 1.5;
 }
 
-.picks li:nth-child(3) {
-  margin-top: clamp(3rem, 10vw, 10rem);
+.sample .portrait {
+  --r: 0.6667;
 }
 
-.picks img {
+.sample img {
   width: 100%;
-  height: auto;
-  aspect-ratio: 2 / 3;
+  height: 100%;
   object-fit: cover;
 }
 
-.picks svg {
+.sample button {
   position: absolute;
   right: 0;
   bottom: 0;
-  width: clamp(40px, 11vw, 56px);
-  height: clamp(40px, 11vw, 56px);
-  padding: clamp(10px, 3vw, 17px);
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
   background: var(--ground);
   color: var(--plum);
+}
+
+.sample svg {
+  width: 22px;
+  height: 22px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
 }
 
-.picks .picked {
+.sample [aria-pressed='true'] svg {
   fill: currentColor;
 }
 
-.names {
-  padding-block: clamp(5rem, 11vw, 11rem);
+@media (max-width: 640px) {
+  .sample li {
+    order: var(--phone);
+    flex-basis: calc(50% - 2px);
+  }
+
+  .sample .landscape {
+    flex-basis: 100%;
+  }
 }
 
-.names ul {
-  margin: clamp(1.5rem, 3vw, 3rem) 0 1.5rem;
-  padding: 0;
+.result {
+  row-gap: 2.5rem;
+  padding-block: clamp(4.5rem, 9vw, 8.5rem);
+}
+
+.result .lead {
+  padding-top: 1.25rem;
+}
+
+.who {
+  padding-bottom: 0.875rem;
   border-bottom: 1px solid var(--line);
-  list-style: none;
-  color: var(--plum);
-  font-family: var(--serif);
-  font-style: italic;
-  font-size: clamp(3.5rem, 11.5vw, 11.5rem);
-  line-height: 0.98;
-  letter-spacing: -0.02em;
+  color: var(--ink-2);
 }
 
-.names li {
+#picked {
+  padding-top: 0.875rem;
+  font-size: clamp(1.5rem, 2.4vw, 2.125rem);
+  line-height: 1.4;
+}
+
+.copy {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  border-top: 1px solid var(--line);
+  gap: 0 0.75rem;
+  padding-top: 0.5rem;
 }
 
-.names img {
-  width: 34%;
-  height: 1.35em;
-  object-fit: cover;
-  object-position: 50% 58%;
+.copy button {
+  min-height: 44px;
+  color: var(--plum);
+}
+
+.copy button:hover {
+  text-decoration: underline;
+}
+
+#copy-status {
+  color: var(--ink-2);
 }
 
 .facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16.25rem, 100%), 1fr));
+  gap: 2.25rem 2rem;
   margin-block: 0;
-  padding-bottom: clamp(4.5rem, 9vw, 8.5rem);
+  padding-bottom: clamp(4.5rem, 9vw, 8rem);
 }
 
 .facts > div {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
-  gap: 0.25rem 3rem;
-  padding-block: 1.375rem;
+  padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
 
 .facts dt {
-  font-size: 1.1875rem;
+  padding-bottom: 0.375rem;
   font-weight: 500;
 }
 
 .facts dd {
-  max-width: 36rem;
   margin: 0;
   color: var(--ink-2);
 }
 
 .source {
-  padding-bottom: clamp(5rem, 10vw, 9.5rem);
+  margin-top: calc(-1 * clamp(2.25rem, 4.5vw, 4rem));
+  padding-bottom: clamp(4.5rem, 9vw, 8rem);
 }
 
 .source a {
-  display: inline-block;
-  margin-top: 0.875rem;
-  padding-block: 0.625rem;
   color: var(--plum);
   text-decoration: underline;
   text-underline-offset: 4px;
 }
 
+/* The words on this photograph keep their colors in light and dark: they have
+   to read against the photo, not the page. */
 .closing {
   position: relative;
 }
 
 .closing > img {
   width: 100%;
-  height: clamp(460px, 50vw, 800px);
+  height: clamp(460px, 48vw, 760px);
   object-fit: cover;
   object-position: 50% 60%;
 }
@@ -304,11 +301,17 @@ img {
   position: absolute;
   inset: 0 0 auto;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1.375rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
   padding-top: clamp(2.25rem, 5vw, 5rem);
   color: #fff;
+}
+
+.closing .start {
+  background: #f6f4f1;
+  color: #1c1a22;
 }
 
 .site-footer {
