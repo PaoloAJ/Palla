@@ -131,6 +131,18 @@ func (s *Service) Picks(ctx context.Context, galleryID uuid.UUID) (db.GalleryPic
 	return s.Q.GalleryPicks(ctx, galleryID)
 }
 
+// MarkPicksSeen records that the owner has seen the picks made up to seenAt.
+func (s *Service) MarkPicksSeen(ctx context.Context, ownerID, galleryID uuid.UUID, seenAt time.Time) error {
+	n, err := s.Q.MarkPicksSeen(ctx, db.MarkPicksSeenParams{ID: galleryID, OwnerID: ownerID, SeenAt: seenAt})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // Get returns one of the owner's galleries with its ready and missing photos.
 func (s *Service) Get(ctx context.Context, ownerID, galleryID uuid.UUID) (db.Gallery, []db.Photo, error) {
 	g, err := s.Q.GetGallery(ctx, db.GetGalleryParams{ID: galleryID, OwnerID: ownerID})

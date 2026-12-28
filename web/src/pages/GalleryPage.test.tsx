@@ -30,7 +30,7 @@ function stubGallery(photos: Photo[]) {
     vi.fn(async () =>
       new Response(
         JSON.stringify({
-          gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: photos.length, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null },
+          gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: photos.length, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null, newPicks: false },
           photos,
         }),
         { status: 200 },
@@ -287,7 +287,7 @@ describe('gallery page restyle', () => {
       vi.fn(async () =>
         new Response(
           JSON.stringify({
-            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null },
+            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null, newPicks: false },
             photos: [photo('p1', 'a.jpg', 3000, 2000)],
           }),
           { status: 200 },
@@ -383,7 +383,7 @@ describe('gallery page restyle', () => {
       vi.fn(async () =>
         new Response(
           JSON.stringify({
-            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: '2020-01-01T00:00:00Z', pickerCount: 0, lastPickAt: null },
+            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: '2020-01-01T00:00:00Z', pickerCount: 0, lastPickAt: null, newPicks: false },
             photos: [photo('p1', 'a.jpg', 3000, 2000)],
           }),
           { status: 200 },
@@ -406,7 +406,7 @@ describe('gallery page restyle', () => {
 describe('gallery page links, deletes and missing photos', () => {
   const galleryBody = (photos: Photo[]) =>
     JSON.stringify({
-      gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: photos.length, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null },
+      gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: photos.length, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null, newPicks: false },
       photos,
     })
 
@@ -738,7 +738,7 @@ describe('on a phone', () => {
       vi.fn(async () =>
         new Response(
           JSON.stringify({
-            gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 2, lastPickAt: '2026-12-01T00:00:00Z' },
+            gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 2, lastPickAt: '2026-12-01T00:00:00Z', newPicks: false },
             photos: [photo('p1', 'a.jpg')],
           }),
           { status: 200 },

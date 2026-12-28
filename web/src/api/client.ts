@@ -108,6 +108,10 @@ async function galleryFavorites(id: string): Promise<GalleryFavorites> {
   return (await res.json()) as GalleryFavorites
 }
 
+async function markPicksSeen(id: string, lastPickAt: string): Promise<void> {
+  await request(`/api/galleries/${id}/favorites/seen`, sendJSON('POST', { lastPickAt }))
+}
+
 async function deleteGallery(id: string): Promise<void> {
   await request(`/api/galleries/${id}`, { method: 'DELETE' })
 }
@@ -137,6 +141,7 @@ export const api = {
   updateSettings,
   newLink,
   galleryFavorites,
+  markPicksSeen,
   deleteGallery,
   deletePhoto,
   recheckPhoto,

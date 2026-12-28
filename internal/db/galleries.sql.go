@@ -15,7 +15,7 @@ import (
 const createGallery = `-- name: CreateGallery :one
 INSERT INTO galleries (owner_id, slug, title, drive_folder_id)
 VALUES ($1, $2, $3, $4)
-RETURNING id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at
+RETURNING id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at, picks_seen_at
 `
 
 type CreateGalleryParams struct {
@@ -44,6 +44,7 @@ func (q *Queries) CreateGallery(ctx context.Context, arg CreateGalleryParams) (G
 		&i.ExpiresAt,
 		&i.CoverPhotoID,
 		&i.CreatedAt,
+		&i.PicksSeenAt,
 	)
 	return i, err
 }
@@ -98,7 +99,7 @@ func (q *Queries) GalleryPicks(ctx context.Context, galleryID uuid.UUID) (Galler
 }
 
 const getGallery = `-- name: GetGallery :one
-SELECT id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at FROM galleries WHERE id = $1 AND owner_id = $2
+SELECT id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at, picks_seen_at FROM galleries WHERE id = $1 AND owner_id = $2
 `
 
 type GetGalleryParams struct {
@@ -120,12 +121,13 @@ func (q *Queries) GetGallery(ctx context.Context, arg GetGalleryParams) (Gallery
 		&i.ExpiresAt,
 		&i.CoverPhotoID,
 		&i.CreatedAt,
+		&i.PicksSeenAt,
 	)
 	return i, err
 }
 
 const getGalleryBySlug = `-- name: GetGalleryBySlug :one
-SELECT g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at, u.name AS owner_name
+SELECT g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at, g.picks_seen_at, u.name AS owner_name
 FROM galleries g
 JOIN users u ON u.id = g.owner_id
 WHERE g.slug = $1
@@ -150,13 +152,14 @@ func (q *Queries) GetGalleryBySlug(ctx context.Context, slug string) (GetGallery
 		&i.Gallery.ExpiresAt,
 		&i.Gallery.CoverPhotoID,
 		&i.Gallery.CreatedAt,
+		&i.Gallery.PicksSeenAt,
 		&i.OwnerName,
 	)
 	return i, err
 }
 
 const listGalleries = `-- name: ListGalleries :many
-SELECT g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at, (
+SELECT g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at, g.picks_seen_at, (
     SELECT count(*) FROM photos p WHERE p.gallery_id = g.id AND p.status = 'ready'
 )::bigint AS photo_count,
 cv.id AS cover_id,
@@ -190,6 +193,7 @@ type ListGalleriesRow struct {
 	ExpiresAt     *time.Time
 	CoverPhotoID  *uuid.UUID
 	CreatedAt     time.Time
+	PicksSeenAt   *time.Time
 	PhotoCount    int64
 	CoverID       *uuid.UUID
 	Pickers       int64
@@ -219,6 +223,7 @@ func (q *Queries) ListGalleries(ctx context.Context, ownerID uuid.UUID) ([]ListG
 			&i.ExpiresAt,
 			&i.CoverPhotoID,
 			&i.CreatedAt,
+			&i.PicksSeenAt,
 			&i.PhotoCount,
 			&i.CoverID,
 			&i.Pickers,
@@ -258,8 +263,30 @@ func (q *Queries) ListGalleryIDsByOwner(ctx context.Context, ownerID uuid.UUID) 
 	return items, nil
 }
 
+const markPicksSeen = `-- name: MarkPicksSeen :execrows
+UPDATE galleries
+SET picks_seen_at = GREATEST(picks_seen_at, LEAST($1::timestamptz, now()))
+WHERE id = $2 AND owner_id = $3
+`
+
+type MarkPicksSeenParams struct {
+	SeenAt  time.Time
+	ID      uuid.UUID
+	OwnerID uuid.UUID
+}
+
+// Never moves back, so an old tab can't make seen picks new again, and never
+// past now, so later picks still count as new.
+func (q *Queries) MarkPicksSeen(ctx context.Context, arg MarkPicksSeenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markPicksSeen, arg.SeenAt, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const rotateGallerySlug = `-- name: RotateGallerySlug :one
-UPDATE galleries SET slug = $3 WHERE id = $1 AND owner_id = $2 RETURNING id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at
+UPDATE galleries SET slug = $3 WHERE id = $1 AND owner_id = $2 RETURNING id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at, picks_seen_at
 `
 
 type RotateGallerySlugParams struct {
@@ -282,6 +309,7 @@ func (q *Queries) RotateGallerySlug(ctx context.Context, arg RotateGallerySlugPa
 		&i.ExpiresAt,
 		&i.CoverPhotoID,
 		&i.CreatedAt,
+		&i.PicksSeenAt,
 	)
 	return i, err
 }
@@ -297,7 +325,7 @@ SET password_hash  = CASE WHEN $1::bool THEN $2 ELSE password_hash END,
     slug           = CASE WHEN $9::text IS NOT NULL AND expires_at IS NOT NULL AND expires_at <= $10::timestamptz
                           THEN $9::text ELSE slug END
 WHERE id = $11 AND owner_id = $12
-RETURNING id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at
+RETURNING id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at, picks_seen_at
 `
 
 type UpdateGallerySettingsParams struct {
@@ -342,6 +370,7 @@ func (q *Queries) UpdateGallerySettings(ctx context.Context, arg UpdateGallerySe
 		&i.ExpiresAt,
 		&i.CoverPhotoID,
 		&i.CreatedAt,
+		&i.PicksSeenAt,
 	)
 	return i, err
 }

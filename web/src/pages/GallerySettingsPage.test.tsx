@@ -6,7 +6,7 @@ import GallerySettingsPage from './GallerySettingsPage'
 
 const base = {
   id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: 2,
-  coverPhotoId: null as string | null, hasPassword: false, downloads: true, expiresAt: null as string | null, pickerCount: 0, lastPickAt: null,
+  coverPhotoId: null as string | null, hasPassword: false, downloads: true, expiresAt: null as string | null, pickerCount: 0, lastPickAt: null, newPicks: false,
 }
 const photos = [
   { id: 'p1', filename: 'a.jpg', width: 1, height: 1, takenAt: null, position: 1, status: 'ready' },
@@ -359,7 +359,7 @@ describe('GallerySettingsPage', () => {
   })
 
   it('marks the shown link as expired', async () => {
-    stub({ ...base, slug: 'oldslug12345', expiresAt: new Date(2020, 0, 1).toISOString(), pickerCount: 0, lastPickAt: null })
+    stub({ ...base, slug: 'oldslug12345', expiresAt: new Date(2020, 0, 1).toISOString(), pickerCount: 0, lastPickAt: null, newPicks: false })
     await renderPage()
     expect(screen.getByRole('heading', { name: 'Link' }).parentElement).toHaveTextContent('oldslug12345 (expired)')
     expect(screen.getByText('Closed after December 31, 2019')).toBeInTheDocument()

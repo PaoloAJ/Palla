@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { markPicksSeen } from '../lib/seenPicks'
 import Dashboard from './Dashboard'
 
 function renderDashboard() {
@@ -25,7 +24,7 @@ afterEach(() => {
 const day = 86_400_000
 const gallery = (over: object) => ({
   id: 'g1', slug: 'a', title: 'Smith wedding', createdAt: '2026-01-01T00:00:00Z', photoCount: 12, coverPhotoId: 'p1',
-  hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null, ...over,
+  hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null, newPicks: false, ...over,
 })
 async function summaryOf(over: object) {
   vi.stubGlobal('fetch', vi.fn(async () => json({ galleries: [gallery(over)] })))
@@ -40,8 +39,8 @@ describe('Dashboard', () => {
       vi.fn(async () =>
         json({
           galleries: [
-            { id: 'g1', slug: 'a', title: 'Smith wedding', createdAt: '2026-01-01T00:00:00Z', photoCount: 12, coverPhotoId: 'p1', hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null },
-            { id: 'g2', slug: 'b', title: 'Portraits', createdAt: '2026-01-02T00:00:00Z', photoCount: 0, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null },
+            { id: 'g1', slug: 'a', title: 'Smith wedding', createdAt: '2026-01-01T00:00:00Z', photoCount: 12, coverPhotoId: 'p1', hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null, newPicks: false },
+            { id: 'g2', slug: 'b', title: 'Portraits', createdAt: '2026-01-02T00:00:00Z', photoCount: 0, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null, newPicks: false },
           ],
         }),
       ),
@@ -59,9 +58,9 @@ describe('Dashboard', () => {
       vi.fn(async () =>
         json({
           galleries: [
-            { id: 'g1', slug: 'a', title: 'Smith wedding', createdAt: '2026-01-01T00:00:00Z', photoCount: 12, coverPhotoId: 'p1', hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null },
-            { id: 'g2', slug: 'b', title: 'Portraits', createdAt: '2026-01-02T00:00:00Z', photoCount: 0, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null },
-            { id: 'g3', slug: 'c', title: 'Solo', createdAt: '2026-01-03T00:00:00Z', photoCount: 1, coverPhotoId: 'p3', hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null },
+            { id: 'g1', slug: 'a', title: 'Smith wedding', createdAt: '2026-01-01T00:00:00Z', photoCount: 12, coverPhotoId: 'p1', hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null, newPicks: false },
+            { id: 'g2', slug: 'b', title: 'Portraits', createdAt: '2026-01-02T00:00:00Z', photoCount: 0, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null, newPicks: false },
+            { id: 'g3', slug: 'c', title: 'Solo', createdAt: '2026-01-03T00:00:00Z', photoCount: 1, coverPhotoId: 'p3', hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null, newPicks: false },
           ],
         }),
       ),
@@ -87,7 +86,7 @@ describe('Dashboard', () => {
   it('creates a gallery and opens it', async () => {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
       init?.method === 'POST'
-        ? json({ id: 'new1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: 0, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null }, 201)
+        ? json({ id: 'new1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: 0, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null, newPicks: false }, 201)
         : json({ galleries: [] }),
     )
     vi.stubGlobal('fetch', fetchMock)
@@ -130,13 +129,10 @@ describe('Dashboard', () => {
   })
 
   it('points out picks made since the favorites were last opened', async () => {
-    const over = { pickerCount: 1, lastPickAt: '2026-12-05T10:00:00.5Z' }
-    expect(await summaryOf(over)).toContain('New picks')
+    const over = { pickerCount: 1, lastPickAt: '2026-12-05T10:00:00.5Z', newPicks: false }
+    expect(await summaryOf({ ...over, newPicks: true })).toContain('New picks')
     cleanup()
-    markPicksSeen('g1', '2026-12-05T10:00:00.5Z')
-    expect(await summaryOf(over)).not.toContain('New picks')
-    cleanup()
-    expect(await summaryOf({ ...over, lastPickAt: '2026-12-05T11:00:00Z' })).toContain('New picks')
+    expect(await summaryOf({ ...over, newPicks: false })).not.toContain('New picks')
   })
 
   it('on a phone, has room for one thing about each gallery', async () => {
