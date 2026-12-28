@@ -7,6 +7,9 @@ export type Gallery = {
   hasPassword: boolean
   downloads: boolean
   expiresAt: string | null
+  // How many people have favorites here, and when the latest was picked.
+  pickerCount: number
+  lastPickAt: string | null
 }
 export type Photo = {
   id: string
@@ -19,4 +22,5 @@ export type Photo = {
 }
 export type SizeName = 's' | 't' | 'm' | 'l'
 
+export type GalleryFavorites = { visitors: VisitorPicks[]; lastPickAt: string | null }
 export type VisitorPicks = { email: string; since: string; photos: { id: string; filename: string }[] }

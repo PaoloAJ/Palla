@@ -53,7 +53,7 @@ Snapshot of where the project stands on 2026-12-24. It's for whoever picks the w
 **Expiry and links**
 - **Expired means "not found":** an expired gallery's link shows the same "Gallery not found" page as an unknown link, to everyone, including the owner at `/g/:slug`. The owner still has the gallery in the dashboard and can download it.
 - **An old link never comes back:** reopening an expired gallery (a later expiry, or none) gives it a new link.
-- **"Make a new link":** every gallery's settings page has this button. The old link stops working at once.
+- **Replacing a link:** every gallery's Settings tab has a "Replace" button beside the link. The old link stops working at once.
 - **Favorites carry over:** they and the visitor cookie are keyed by gallery, so a client opening the new link in the same browser keeps their picks.
 - **Known limit, accepted:** a new link does not cut off someone who already has a photo's `/img` or `/dl/photo` address, or an access cookie from unlocking the gallery. Only the old link stops working.
 

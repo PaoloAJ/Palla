@@ -66,4 +66,30 @@ describe('AccountPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete account' }))
     expect(await screen.findByText('Check the values and try again.')).toBeInTheDocument()
   })
+
+  function stubLogout(status: number) {
+    const f = vi.fn(async (u: string, _init?: RequestInit) =>
+      u === '/auth/logout'
+        ? new Response(null, { status })
+        : new Response(JSON.stringify({ id: 'u1', email: 'Photo@Example.com', name: 'Photo' }), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', f)
+    return f
+  }
+
+  it('signs out with a POST and leaves for the sign-in page', async () => {
+    const f = stubLogout(204)
+    await renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByText('home page')).toBeInTheDocument()
+    expect(f).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('stays and says so when sign-out fails', async () => {
+    stubLogout(500)
+    await renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByText("Couldn't sign out. Please try again.")).toBeInTheDocument()
+    expect(screen.getByText('Photo@Example.com')).toBeInTheDocument()
+  })
 })

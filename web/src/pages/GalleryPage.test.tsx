@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
 import type { Photo } from '../api/types'
 import * as uploader from '../lib/uploader'
+import GalleryLayout from './GalleryLayout'
 import GalleryPage from './GalleryPage'
 
 vi.mock('../lib/uploader', async () => {
@@ -29,7 +30,7 @@ function stubGallery(photos: Photo[]) {
     vi.fn(async () =>
       new Response(
         JSON.stringify({
-          gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: photos.length, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null },
+          gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: photos.length, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null },
           photos,
         }),
         { status: 200 },
@@ -42,7 +43,10 @@ async function renderPage() {
   render(
     <MemoryRouter initialEntries={['/galleries/g1']}>
       <Routes>
-        <Route path="/galleries/:id" element={<GalleryPage />} />
+        <Route path="/galleries/:id" element={<GalleryLayout />}>
+          <Route index element={<GalleryPage />} />
+          <Route path="settings" element={<p>settings tab</p>} />
+        </Route>
       </Routes>
     </MemoryRouter>,
   )
@@ -68,7 +72,7 @@ describe('GalleryPage', () => {
     expect(img).toHaveAttribute('src', '/img/p1/s')
     expect(img).toHaveAttribute('loading', 'lazy')
     expect(img).toHaveAttribute('srcset', '/img/p1/s 400w, /img/p1/t 800w, /img/p1/m 1600w')
-    expect(img).toHaveAttribute('sizes', 'auto, (min-width: 640px) 360px, 240px')
+    expect(img).toHaveAttribute('sizes', 'auto, (min-width: 640px) 450px, 240px')
     expect(screen.getByAltText('b.jpg')).toHaveAttribute('srcset', '/img/p2/s 267w, /img/p2/t 533w, /img/p2/m 1067w')
     expect(img).toHaveAttribute('width', '3000')
     expect(img).toHaveAttribute('height', '2000')
@@ -129,11 +133,11 @@ describe('GalleryPage', () => {
     uploadPhoto.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(photo('p1', 'a.jpg'))
     await renderPage()
     choose(file('a.jpg'))
-    expect(await screen.findByText('Upload failed.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText("a.jpg didn't upload.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByAltText('a.jpg')).toBeInTheDocument()
     expect(uploadPhoto).toHaveBeenCalledTimes(2)
-    expect(screen.queryByText('Upload failed.')).not.toBeInTheDocument()
+    expect(screen.queryByText("a.jpg didn't upload.")).not.toBeInTheDocument()
   })
 
   it('says a file is too large in the browser without uploading it', async () => {
@@ -143,7 +147,7 @@ describe('GalleryPage', () => {
     Object.defineProperty(big, 'size', { value: (200 << 20) + 1 })
     choose(big)
     expect(await screen.findByText('This file is too large.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     expect(uploadPhoto).not.toHaveBeenCalled()
   })
 
@@ -184,18 +188,21 @@ describe('GalleryPage', () => {
     uploadPhoto.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(photo('p1', 'a.jpg'))
     await renderPage()
     choose(file('a.jpg'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     await screen.findByAltText('a.jpg')
     expect(uploadPhoto.mock.calls[0][3]?.state).toBeDefined()
     expect(uploadPhoto.mock.calls[1][3]?.state).toBe(uploadPhoto.mock.calls[0][3]?.state)
   })
 
-  it('prevents the browser from navigating when a file is dropped outside the drop zone, and stops on unmount', async () => {
+  it('keeps the browser from opening a dropped file, and stops on unmount', async () => {
     stubGallery([])
     const { unmount } = render(
       <MemoryRouter initialEntries={['/galleries/g1']}>
         <Routes>
-          <Route path="/galleries/:id" element={<GalleryPage />} />
+          <Route path="/galleries/:id" element={<GalleryLayout />}>
+          <Route index element={<GalleryPage />} />
+          <Route path="settings" element={<p>settings tab</p>} />
+        </Route>
         </Routes>
       </MemoryRouter>,
     )
@@ -231,14 +238,14 @@ describe('GalleryPage', () => {
     await waitFor(() => expect(unload()).toBe(false))
   })
 
-  it('asks to sign in again when the session expired during an upload, with no Retry', async () => {
+  it('asks to sign in again when the session expired during an upload, with no way to retry', async () => {
     stubGallery([])
     uploadPhoto.mockRejectedValue(new ApiError(401, 'unauthenticated'))
     await renderPage()
     choose(file('a.jpg'))
     expect(await screen.findByText('Your session has expired.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign in again' })).toHaveAttribute('href', '/auth/google')
-    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
   })
 
   it('asks to sign in again when the session expired while loading the gallery', async () => {
@@ -246,7 +253,10 @@ describe('GalleryPage', () => {
     render(
       <MemoryRouter initialEntries={['/galleries/g1']}>
         <Routes>
-          <Route path="/galleries/:id" element={<GalleryPage />} />
+          <Route path="/galleries/:id" element={<GalleryLayout />}>
+          <Route index element={<GalleryPage />} />
+          <Route path="settings" element={<p>settings tab</p>} />
+        </Route>
         </Routes>
       </MemoryRouter>,
     )
@@ -259,7 +269,10 @@ describe('GalleryPage', () => {
     render(
       <MemoryRouter initialEntries={['/galleries/g1']}>
         <Routes>
-          <Route path="/galleries/:id" element={<GalleryPage />} />
+          <Route path="/galleries/:id" element={<GalleryLayout />}>
+          <Route index element={<GalleryPage />} />
+          <Route path="settings" element={<p>settings tab</p>} />
+        </Route>
         </Routes>
       </MemoryRouter>,
     )
@@ -274,7 +287,7 @@ describe('gallery page restyle', () => {
       vi.fn(async () =>
         new Response(
           JSON.stringify({
-            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null },
+            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null },
             photos: [photo('p1', 'a.jpg', 3000, 2000)],
           }),
           { status: 200 },
@@ -370,7 +383,7 @@ describe('gallery page restyle', () => {
       vi.fn(async () =>
         new Response(
           JSON.stringify({
-            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: '2020-01-01T00:00:00Z' },
+            gallery: { id: 'g1', slug: 'abc123def456', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: '2020-01-01T00:00:00Z', pickerCount: 0, lastPickAt: null },
             photos: [photo('p1', 'a.jpg', 3000, 2000)],
           }),
           { status: 200 },
@@ -388,20 +401,12 @@ describe('gallery page restyle', () => {
     await renderPage()
     expect(screen.getByAltText('a.jpg').closest('li')).toHaveStyle({ '--r': '1.5' })
   })
-
-  it('drop area has no inline style', async () => {
-    stubSlugGallery()
-    await renderPage()
-    const drop = screen.getByText('Drop photos here, or').closest('.drop')
-    expect(drop).not.toBeNull()
-    expect(drop).not.toHaveAttribute('style')
-  })
 })
 
 describe('gallery page links, deletes and missing photos', () => {
   const galleryBody = (photos: Photo[]) =>
     JSON.stringify({
-      gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: photos.length, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null },
+      gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: photos.length, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null },
       photos,
     })
 
@@ -417,67 +422,110 @@ describe('gallery page links, deletes and missing photos', () => {
 
   afterEach(() => vi.restoreAllMocks())
 
-  it('links to settings and favorites', async () => {
+  const select = (...filenames: string[]) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    for (const f of filenames) fireEvent.click(screen.getByRole('button', { name: `Select ${f}` }))
+  }
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+
+  it('has tabs for photos, favorites and settings', async () => {
     stubGallery([])
     await renderPage()
     expect(screen.getByRole('link', { name: 'Palla' })).toHaveAttribute('href', '/')
-    expect(screen.getByRole('link', { name: 'All galleries' })).toHaveAttribute('href', '/galleries')
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/galleries/g1/settings')
-    expect(screen.getByRole('link', { name: 'Favorites' })).toHaveAttribute('href', '/galleries/g1/favorites')
+    expect(screen.getByRole('link', { name: 'Galleries' })).toHaveAttribute('href', '/galleries')
+    expect(screen.getByRole('link', { name: 'Account' })).toHaveAttribute('href', '/account')
+    const tabs = within(screen.getByRole('navigation', { name: 'Gallery' }))
+    expect(tabs.getByRole('link', { name: 'Photos' })).toHaveAttribute('aria-current', 'page')
+    expect(tabs.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/galleries/g1/settings')
+    expect(tabs.getByRole('link', { name: 'Favorites' })).toHaveAttribute('href', '/galleries/g1/favorites')
   })
 
-  it('delete confirmed removes the photo', async () => {
+  it('has nothing to select or delete until Select is pressed', async () => {
+    stubGallery([photo('p1', 'a.jpg')])
+    await renderPage()
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Select a.jpg' })).toBeNull()
+    select('a.jpg')
+    expect(screen.getByRole('button', { name: 'Select a.jpg' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+    press('Select a.jpg')
+    expect(screen.getByText('0 selected')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+    press('Done')
+    expect(screen.queryByRole('button', { name: 'Select a.jpg' })).toBeNull()
+  })
+
+  it('deletes one selected photo after asking', async () => {
     const f = stubWithDelete([photo('p1', 'a.jpg'), photo('p2', 'b.jpg', 4000, 3000, 2)], () => new Response(null, { status: 204 }))
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     await renderPage()
-    const tile = screen.getByAltText('a.jpg').closest('li')!
-    fireEvent.click(within(tile).getByRole('button', { name: 'Delete' }))
+    select('a.jpg')
+    press('Delete')
     await waitFor(() => expect(screen.queryByAltText('a.jpg')).not.toBeInTheDocument())
     expect(confirm).toHaveBeenCalledWith('Delete a.jpg? It moves to your Google Drive trash.')
     expect(deletes(f).map((c) => c[0])).toEqual(['/api/photos/p1'])
     expect(screen.getByAltText('b.jpg')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Select' })).toBeInTheDocument()
   })
 
-  it('delete cancelled keeps it', async () => {
+  it('deletes several at once after asking once', async () => {
+    const f = stubWithDelete(
+      [photo('p1', 'a.jpg'), photo('p2', 'b.jpg', 4000, 3000, 2), photo('p3', 'c.jpg', 4000, 3000, 3)],
+      () => new Response(null, { status: 204 }),
+    )
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await renderPage()
+    select('a.jpg', 'c.jpg')
+    press('Delete')
+    await waitFor(() => expect(screen.queryByAltText('c.jpg')).not.toBeInTheDocument())
+    expect(confirm.mock.calls).toEqual([['Delete 2 photos? They move to your Google Drive trash.']])
+    expect(deletes(f).map((c) => c[0])).toEqual(['/api/photos/p1', '/api/photos/p3'])
+    expect(screen.getByAltText('b.jpg')).toBeInTheDocument()
+  })
+
+  it('delete cancelled keeps the photo and the selection', async () => {
     const f = stubWithDelete([photo('p1', 'a.jpg')], () => new Response(null, { status: 204 }))
     vi.spyOn(window, 'confirm').mockReturnValue(false)
     await renderPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    select('a.jpg')
+    press('Delete')
     expect(screen.getByAltText('a.jpg')).toBeInTheDocument()
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
     expect(deletes(f)).toHaveLength(0)
   })
 
-  it('delete failure shows reconnect message', async () => {
+  it('delete failure shows the reconnect message and keeps the selection', async () => {
     stubWithDelete([photo('p1', 'a.jpg'), photo('p2', 'b.jpg', 4000, 3000, 2)], () =>
       new Response(JSON.stringify({ error: 'reconnect_required' }), { status: 409 }),
     )
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     await renderPage()
-    const tile = screen.getByAltText('a.jpg').closest('li')!
-    fireEvent.click(within(tile).getByRole('button', { name: 'Delete' }))
-    expect(await within(tile).findByText('Palla lost access to your Google Drive.')).toBeInTheDocument()
-    expect(within(tile).getByRole('link', { name: 'Reconnect Google' })).toHaveAttribute('href', '/auth/google')
+    select('a.jpg')
+    press('Delete')
+    expect(await screen.findByText('Palla lost access to your Google Drive.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Reconnect Google' })).toHaveAttribute('href', '/auth/google')
     expect(screen.getByAltText('a.jpg')).toBeInTheDocument()
-    expect(within(tile).getByRole('button', { name: 'Delete' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Select a.jpg' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled()
   })
 
-  it('missing photo shows the note', async () => {
-    const f = stubWithDelete([photo('p1', 'a.jpg'), { ...photo('p2', 'gone.jpg', 4000, 3000, 2), status: 'missing' }], () =>
-      new Response(null, { status: 204 }),
+  it('leaves only the photos that could not be deleted selected, and names them', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (u: string, init?: RequestInit) =>
+        init?.method === 'DELETE'
+          ? new Response(u.endsWith('p2') ? JSON.stringify({ error: 'internal' }) : null, { status: u.endsWith('p2') ? 500 : 204 })
+          : new Response(galleryBody([photo('p1', 'a.jpg'), photo('p2', 'b.jpg', 4000, 3000, 2)]), { status: 200 }),
+      ),
     )
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     await renderPage()
-    const note = screen.getByText('Missing from Drive')
-    const tile = note.closest('li')!
-    expect(tile.querySelector('img')).toBeNull()
-    // With no image to show, the filename says which photo is gone.
-    expect(within(tile).getByText('gone.jpg')).toBeVisible()
-    expect(within(tile).getByText('gone.jpg').closest('.photo-meta')).not.toBeNull()
-    expect(screen.queryByText('a.jpg')).toBeNull()
-    expect(screen.getAllByText('Missing from Drive')).toHaveLength(1)
-    fireEvent.click(within(tile).getByRole('button', { name: 'Delete' }))
-    await waitFor(() => expect(screen.queryByText('Missing from Drive')).not.toBeInTheDocument())
-    expect(deletes(f).map((c) => c[0])).toEqual(['/api/photos/p2'])
+    select('a.jpg', 'b.jpg')
+    press('Delete')
+    expect(await screen.findByText("Couldn't delete b.jpg. Please try again.")).toBeInTheDocument()
+    expect(screen.queryByAltText('a.jpg')).not.toBeInTheDocument()
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Select b.jpg' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('delete is disabled while in flight', async () => {
@@ -490,6 +538,7 @@ describe('gallery page links, deletes and missing photos', () => {
     vi.stubGlobal('fetch', f)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     await renderPage()
+    select('a.jpg')
     const button = screen.getByRole('button', { name: 'Delete' })
     fireEvent.click(button)
     await waitFor(() => expect(button).toBeDisabled())
@@ -499,13 +548,42 @@ describe('gallery page links, deletes and missing photos', () => {
     await waitFor(() => expect(screen.queryByAltText('a.jpg')).not.toBeInTheDocument())
   })
 
-  it("delete shows Couldn't delete on a 500", async () => {
-    stubWithDelete([photo('p1', 'a.jpg')], () => new Response(JSON.stringify({ error: 'internal' }), { status: 500 }))
+  it('uses one selected photo as the cover', async () => {
+    const f = vi.fn(async (_u: string, init?: RequestInit) =>
+      init?.method === 'PATCH'
+        ? new Response(JSON.stringify({ ...JSON.parse(galleryBody([])).gallery, coverPhotoId: 'p2' }), { status: 200 })
+        : new Response(galleryBody([photo('p1', 'a.jpg'), photo('p2', 'b.jpg', 4000, 3000, 2)]), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', f)
+    await renderPage()
+    select('a.jpg', 'b.jpg')
+    expect(screen.getByRole('button', { name: 'Use as cover' })).toBeDisabled()
+    press('Select a.jpg')
+    press('Use as cover')
+    expect(await screen.findByText('b.jpg is the cover now.')).toBeInTheDocument()
+    const patch = f.mock.calls.find((c) => c[1]?.method === 'PATCH')!
+    expect(patch[0]).toBe('/api/galleries/g1')
+    expect(patch[1]!.body).toBe('{"coverPhotoId":"p2"}')
+    expect(screen.getByRole('button', { name: 'Select' })).toBeInTheDocument()
+  })
+
+  it('a missing photo says so, can be deleted, and cannot be the cover', async () => {
+    const f = stubWithDelete([photo('p1', 'a.jpg'), { ...photo('p2', 'gone.jpg', 4000, 3000, 2), status: 'missing' }], () =>
+      new Response(null, { status: 204 }),
+    )
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     await renderPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-    expect(await screen.findByText("Couldn't delete. Please try again.")).toBeInTheDocument()
-    expect(screen.getByAltText('a.jpg')).toBeInTheDocument()
+    const tile = screen.getByText('Missing from Drive').closest('li')!
+    expect(tile.querySelector('img')).toBeNull()
+    // With no image to show, the filename says which photo is gone.
+    expect(within(tile).getByText('gone.jpg')).toBeVisible()
+    expect(screen.queryByText('a.jpg')).toBeNull()
+    expect(screen.getAllByText('Missing from Drive')).toHaveLength(1)
+    select('gone.jpg')
+    expect(screen.getByRole('button', { name: 'Use as cover' })).toBeDisabled()
+    press('Delete')
+    await waitFor(() => expect(screen.queryByText('Missing from Drive')).not.toBeInTheDocument())
+    expect(deletes(f).map((c) => c[0])).toEqual(['/api/photos/p2'])
   })
 
   describe('check again', () => {
@@ -572,5 +650,109 @@ describe('gallery page links, deletes and missing photos', () => {
       finish()
       await waitFor(() => expect(button).toBeEnabled())
     })
+  })
+})
+
+describe('uploading', () => {
+  it('counts a whole batch on one line, then says how many were added', async () => {
+    stubGallery([])
+    const finish: (() => void)[] = []
+    uploadPhoto.mockImplementation(async (_g, f) => {
+      await new Promise<void>((r) => finish.push(r))
+      return photo(`id-${f.name}`, f.name)
+    })
+    await renderPage()
+    choose(file('a.jpg'), file('b.jpg'), file('c.jpg'))
+    expect(await screen.findByText('Uploading 1 of 3')).toBeInTheDocument()
+    expect(screen.getAllByRole('progressbar')).toHaveLength(1)
+    await waitFor(() => expect(finish).toHaveLength(3))
+    finish[0]()
+    expect(await screen.findByText('Uploading 2 of 3')).toBeInTheDocument()
+    finish[1]()
+    finish[2]()
+    expect(await screen.findByText('3 photos added.')).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+  })
+
+  it('groups files that failed for the same reason, and can dismiss them', async () => {
+    stubGallery([])
+    await renderPage()
+    choose(...['a', 'b', 'c', 'd'].map((n) => file(`${n}.heic`, 'image/heic')))
+    expect(await screen.findByText("a.heic, b.heic and 2 more didn't upload.")).toBeInTheDocument()
+    expect(screen.getAllByText('Only JPEG and PNG photos are supported.')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText('Only JPEG and PNG photos are supported.')).toBeNull()
+  })
+
+  it('takes files dropped anywhere on the page', async () => {
+    stubGallery([])
+    uploadPhoto.mockResolvedValue(photo('p1', 'a.jpg'))
+    await renderPage()
+    const dataTransfer = { types: ['Files'], files: [file('a.jpg')] }
+    fireEvent.dragOver(document.body, { dataTransfer })
+    expect(screen.getByText('Drop to add to Smith wedding')).toBeInTheDocument()
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(screen.queryByText('Drop to add to Smith wedding')).toBeNull()
+    expect(await screen.findByAltText('a.jpg')).toBeInTheDocument()
+  })
+
+  it('ignores a photo dragged from the page itself', async () => {
+    stubGallery([photo('p1', 'a.jpg')])
+    await renderPage()
+    const dataTransfer = { types: ['text/uri-list', 'Files'], files: [file('a.jpg')] }
+    fireEvent.dragStart(screen.getByAltText('a.jpg'), { dataTransfer })
+    fireEvent.dragOver(document.body, { dataTransfer })
+    expect(screen.queryByText('Drop to add to Smith wedding')).toBeNull()
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(uploadPhoto).not.toHaveBeenCalled()
+  })
+
+  it('goes on while another tab is open', async () => {
+    stubGallery([])
+    let finish!: () => void
+    uploadPhoto.mockImplementation(async (_g, f) => {
+      await new Promise<void>((r) => (finish = r))
+      return photo('p1', f.name)
+    })
+    await renderPage()
+    choose(file('a.jpg'))
+    await screen.findByText('Uploading 1 of 1')
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    expect(await screen.findByText('settings tab')).toBeInTheDocument()
+    expect(screen.getByText('Uploading 1 of 1')).toBeInTheDocument()
+    finish()
+    expect(await screen.findByText('1 photo added.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: 'Photos' }))
+    expect(await screen.findByAltText('a.jpg')).toBeInTheDocument()
+  })
+})
+
+describe('on a phone', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }))
+  })
+
+  it('keeps Copy link and Add photos in one bar, and says who picked', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: 1, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 2, lastPickAt: '2026-12-01T00:00:00Z' },
+            photos: [photo('p1', 'a.jpg')],
+          }),
+          { status: 200 },
+        ),
+      ),
+    )
+    await renderPage()
+    expect(screen.getByText('1 photo, picks from 2 people')).toBeInTheDocument()
+    const bar = screen.getByRole('button', { name: 'Copy link' }).parentElement!
+    expect(within(bar).getByRole('button', { name: 'Add photos' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Add photos' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select a.jpg' }))
+    expect(screen.getByRole('button', { name: 'Delete 1' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull()
   })
 })
