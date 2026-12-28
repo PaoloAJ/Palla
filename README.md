@@ -104,3 +104,11 @@ First time? Follow [docs/first-deploy.md](docs/first-deploy.md), which also cove
 | `TOKEN_ENCRYPTION_KEY` | encrypts stored Google tokens |
 | `COOKIE_SIGNING_KEY` | signs session and gallery-access cookies |
 | `WEB_DEV` | dev only: `1` makes client gallery pages load their script and styles from the Vite dev server, even if `web/dist` holds an old build. `make dev-api` sets it; refused with an https `PUBLIC_URL` |
+
+## License
+
+Copyright (C) 2026 Paolo Villanueva.
+
+Palla is free software under the [GNU Affero General Public License, version 3](LICENSE). You can run it, change it and share it. If you share a changed version, or let people use one over the internet, you have to offer them its source code under the same license.
+
+The photographs in `web/src/landing/photos` are not part of that license. All rights to them are reserved, so use your own photos if you publish your own version.
