@@ -167,8 +167,8 @@ func (f *fixture) photo(t *testing.T, g db.Gallery, mime string, data []byte) db
 func (f *fixture) row(t *testing.T, id uuid.UUID) db.Photo {
 	t.Helper()
 	var p db.Photo
-	err := f.tx.QueryRow(context.Background(), "SELECT status, width, height, taken_at FROM photos WHERE id = $1", id).
-		Scan(&p.Status, &p.Width, &p.Height, &p.TakenAt)
+	err := f.tx.QueryRow(context.Background(), "SELECT status, width, height, taken_at, copy_bytes FROM photos WHERE id = $1", id).
+		Scan(&p.Status, &p.Width, &p.Height, &p.TakenAt, &p.CopyBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,6 +207,9 @@ func TestRebuildWritesAllSizes(t *testing.T) {
 	row := f.row(t, portrait.ID)
 	if row.Width != 2000 || row.Height != 3000 {
 		t.Errorf("portrait row = %dx%d, want 2000x3000", row.Width, row.Height)
+	}
+	if n, err := f.store.PhotoBytes(portrait.GalleryID, portrait.ID); err != nil || n == 0 || row.CopyBytes.Int64 != n {
+		t.Errorf("portrait copy_bytes = %d, want the %d on disk (%v)", row.CopyBytes.Int64, n, err)
 	}
 	want := time.Date(2026, 12, 18, 14, 3, 22, 0, time.UTC)
 	if row.TakenAt == nil || !row.TakenAt.Equal(want) {

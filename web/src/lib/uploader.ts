@@ -59,6 +59,7 @@ export async function uploadPhoto(
       width,
       height,
       ...(takenAt ? { takenAt } : {}),
+      copyBytes: Object.values(copies).reduce((sum, blob) => sum + blob.size, 0),
     })
     Object.assign(state, { photoId, uploadUrl, driveStarted: false, driveFileId: undefined, stored: [] })
     opts.onRegistered?.()

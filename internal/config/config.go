@@ -22,8 +22,11 @@ type Config struct {
 	// SourceURL is the address of the source code, which the landing page links
 	// to; empty leaves the links out.
 	SourceURL string
-	TokenKey  []byte
-	CookieKey []byte
+	// StorageLimit is how many bytes of web copies each photographer may keep;
+	// zero means no limit.
+	StorageLimit int64
+	TokenKey     []byte
+	CookieKey    []byte
 	// WebDev makes client pages load their script and styles from the Vite
 	// dev server instead of the embedded build (make dev-api sets it).
 	WebDev bool
@@ -93,6 +96,13 @@ func Load(getenv func(string) string) (Config, error) {
 		} else {
 			c.SourceURL = raw
 		}
+	}
+	// Counted as disks and Google Drive are sold: a GB is a billion bytes.
+	raw := withDefault("STORAGE_LIMIT_GB", "5")
+	if gb, err := strconv.ParseInt(raw, 10, 64); err != nil || gb < 0 || gb > 1_000_000 {
+		errs = append(errs, fmt.Errorf("STORAGE_LIMIT_GB must be a whole number, or 0 for no limit, got %q", raw))
+	} else {
+		c.StorageLimit = gb * 1_000_000_000
 	}
 	if raw := getenv("WEB_DEV"); raw != "" {
 		on, err := strconv.ParseBool(raw)

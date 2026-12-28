@@ -418,6 +418,28 @@ func TestErrorCodes(t *testing.T) {
 	}
 }
 
+func TestStorageLimitOverHTTP(t *testing.T) {
+	e := newEnv(t)
+	g := e.createGallery(t)
+	e.svc.StorageLimit = 1000
+	photos := "/api/galleries/" + g.ID + "/photos"
+	body := func(copies string) []byte {
+		return []byte(`{"filename":"a.jpg","mime":"image/jpeg","bytes":1000,"width":400,"height":300,"copyBytes":` + copies + `}`)
+	}
+	e.expect(t, e.do(e.owner, "POST", photos, body("1001")), http.StatusForbidden, "storage_limit")
+	e.expect(t, e.do(e.owner, "POST", photos, body("-1")), http.StatusBadRequest, "invalid_request")
+	e.expect(t, e.do(e.owner, "POST", photos, body("900")), http.StatusCreated, "")
+	photoID := e.register(t, g.ID) // didn't say how much it will send
+	big := append(append([]byte{}, jpegBody...), make([]byte, 200)...)
+	e.expect(t, e.do(e.owner, "PUT", "/api/photos/"+photoID+"/sizes/s", big), http.StatusForbidden, "storage_limit")
+
+	var me struct{ Storage struct{ Used, Limit int64 } }
+	decode(t, e.do(e.owner, "GET", "/api/me", nil), &me)
+	if me.Storage.Used != 900 || me.Storage.Limit != 1000 {
+		t.Errorf("storage = %+v", me.Storage)
+	}
+}
+
 func TestServerFull(t *testing.T) {
 	e := newEnv(t)
 	logs := quietLogs(t)

@@ -3,6 +3,8 @@ export default function ErrorMessage({ code, fallback = 'Upload failed.' }: { co
   switch (code) {
     case 'storage_full':
       return <span role="alert">Your Google Drive is full. Free up space and try again.</span>
+    case 'storage_limit':
+      return <span role="alert">There's no room left in your Palla storage. Delete photos you don't need and try again.</span>
     case 'server_full':
       return <span role="alert">Palla's server is out of space for new photos. Try again later.</span>
     case 'reconnect_required':

@@ -36,6 +36,15 @@ describe('AccountPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows how much storage is used', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ id: 'u1', email: 'Photo@Example.com', name: 'Photo', storage: { used: 1.2e9, limit: 5e9 } }), { status: 200 },
+    )))
+    await renderPage()
+    expect(screen.getByRole('heading', { name: 'Storage' })).toBeInTheDocument()
+    expect(screen.getByText(/^1\.2 GB of 5 GB used\./)).toBeInTheDocument()
+  })
+
   it('keeps the button disabled until the email matches, ignoring case and spaces', async () => {
     stub(new Response(null, { status: 204 }))
     await renderPage()

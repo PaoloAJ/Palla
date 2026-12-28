@@ -10,15 +10,16 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createPhoto = `-- name: CreatePhoto :one
-INSERT INTO photos (gallery_id, filename, mime, bytes, width, height, taken_at, position)
+INSERT INTO photos (gallery_id, filename, mime, bytes, width, height, taken_at, copy_bytes, position)
 VALUES (
-    $1, $2, $3, $4, $5, $6, $7,
+    $1, $2, $3, $4, $5, $6, $7, $8::bigint,
     (SELECT COALESCE(MAX(position), 0) + 1 FROM photos WHERE gallery_id = $1)
 )
-RETURNING id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at, missing_checked_at
+RETURNING id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at, missing_checked_at, copy_bytes
 `
 
 type CreatePhotoParams struct {
@@ -29,6 +30,7 @@ type CreatePhotoParams struct {
 	Width     int32
 	Height    int32
 	TakenAt   *time.Time
+	CopyBytes int64
 }
 
 func (q *Queries) CreatePhoto(ctx context.Context, arg CreatePhotoParams) (Photo, error) {
@@ -40,6 +42,7 @@ func (q *Queries) CreatePhoto(ctx context.Context, arg CreatePhotoParams) (Photo
 		arg.Width,
 		arg.Height,
 		arg.TakenAt,
+		arg.CopyBytes,
 	)
 	var i Photo
 	err := row.Scan(
@@ -56,6 +59,7 @@ func (q *Queries) CreatePhoto(ctx context.Context, arg CreatePhotoParams) (Photo
 		&i.Status,
 		&i.CreatedAt,
 		&i.MissingCheckedAt,
+		&i.CopyBytes,
 	)
 	return i, err
 }
@@ -82,7 +86,7 @@ func (q *Queries) DeleteUploadingPhoto(ctx context.Context, id uuid.UUID) (int64
 }
 
 const getDownloadPhoto = `-- name: GetDownloadPhoto :one
-SELECT p.id, p.gallery_id, p.drive_file_id, p.filename, p.mime, p.bytes, p.width, p.height, p.taken_at, p.position, p.status, p.created_at, p.missing_checked_at, g.owner_id, g.slug, g.downloads, g.expires_at, g.password_hash
+SELECT p.id, p.gallery_id, p.drive_file_id, p.filename, p.mime, p.bytes, p.width, p.height, p.taken_at, p.position, p.status, p.created_at, p.missing_checked_at, p.copy_bytes, g.owner_id, g.slug, g.downloads, g.expires_at, g.password_hash
 FROM photos p
 JOIN galleries g ON g.id = p.gallery_id
 WHERE p.id = $1
@@ -102,6 +106,7 @@ type GetDownloadPhotoRow struct {
 	Status           string
 	CreatedAt        time.Time
 	MissingCheckedAt *time.Time
+	CopyBytes        pgtype.Int8
 	OwnerID          uuid.UUID
 	Slug             string
 	Downloads        bool
@@ -126,6 +131,7 @@ func (q *Queries) GetDownloadPhoto(ctx context.Context, id uuid.UUID) (GetDownlo
 		&i.Status,
 		&i.CreatedAt,
 		&i.MissingCheckedAt,
+		&i.CopyBytes,
 		&i.OwnerID,
 		&i.Slug,
 		&i.Downloads,
@@ -136,7 +142,7 @@ func (q *Queries) GetDownloadPhoto(ctx context.Context, id uuid.UUID) (GetDownlo
 }
 
 const getOwnedPhoto = `-- name: GetOwnedPhoto :one
-SELECT p.id, p.gallery_id, p.drive_file_id, p.filename, p.mime, p.bytes, p.width, p.height, p.taken_at, p.position, p.status, p.created_at, p.missing_checked_at, g.drive_folder_id AS gallery_folder_id
+SELECT p.id, p.gallery_id, p.drive_file_id, p.filename, p.mime, p.bytes, p.width, p.height, p.taken_at, p.position, p.status, p.created_at, p.missing_checked_at, p.copy_bytes, g.drive_folder_id AS gallery_folder_id
 FROM photos p
 JOIN galleries g ON g.id = p.gallery_id
 WHERE p.id = $1 AND g.owner_id = $2
@@ -161,6 +167,7 @@ type GetOwnedPhotoRow struct {
 	Status           string
 	CreatedAt        time.Time
 	MissingCheckedAt *time.Time
+	CopyBytes        pgtype.Int8
 	GalleryFolderID  string
 }
 
@@ -181,13 +188,14 @@ func (q *Queries) GetOwnedPhoto(ctx context.Context, arg GetOwnedPhotoParams) (G
 		&i.Status,
 		&i.CreatedAt,
 		&i.MissingCheckedAt,
+		&i.CopyBytes,
 		&i.GalleryFolderID,
 	)
 	return i, err
 }
 
 const getReadyPhotoInGallery = `-- name: GetReadyPhotoInGallery :one
-SELECT id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at, missing_checked_at FROM photos WHERE id = $1 AND gallery_id = $2 AND status = 'ready'
+SELECT id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at, missing_checked_at, copy_bytes FROM photos WHERE id = $1 AND gallery_id = $2 AND status = 'ready'
 `
 
 type GetReadyPhotoInGalleryParams struct {
@@ -212,6 +220,7 @@ func (q *Queries) GetReadyPhotoInGallery(ctx context.Context, arg GetReadyPhotoI
 		&i.Status,
 		&i.CreatedAt,
 		&i.MissingCheckedAt,
+		&i.CopyBytes,
 	)
 	return i, err
 }
@@ -331,7 +340,7 @@ func (q *Queries) ListMissingToCheck(ctx context.Context, arg ListMissingToCheck
 }
 
 const listOwnerPhotos = `-- name: ListOwnerPhotos :many
-SELECT id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at, missing_checked_at FROM photos
+SELECT id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at, missing_checked_at, copy_bytes FROM photos
 WHERE gallery_id = $1 AND status IN ('ready', 'missing')
 ORDER BY position, created_at, id
 `
@@ -359,6 +368,7 @@ func (q *Queries) ListOwnerPhotos(ctx context.Context, galleryID uuid.UUID) ([]P
 			&i.Status,
 			&i.CreatedAt,
 			&i.MissingCheckedAt,
+			&i.CopyBytes,
 		); err != nil {
 			return nil, err
 		}
@@ -414,7 +424,7 @@ func (q *Queries) ListPhotosForRebuild(ctx context.Context, galleryID *uuid.UUID
 }
 
 const listReadyPhotos = `-- name: ListReadyPhotos :many
-SELECT id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at, missing_checked_at FROM photos
+SELECT id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at, missing_checked_at, copy_bytes FROM photos
 WHERE gallery_id = $1 AND status = 'ready'
 ORDER BY position, created_at, id
 `
@@ -442,7 +452,37 @@ func (q *Queries) ListReadyPhotos(ctx context.Context, galleryID uuid.UUID) ([]P
 			&i.Status,
 			&i.CreatedAt,
 			&i.MissingCheckedAt,
+			&i.CopyBytes,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnmeasuredPhotos = `-- name: ListUnmeasuredPhotos :many
+SELECT id, gallery_id FROM photos WHERE copy_bytes IS NULL ORDER BY id LIMIT 500
+`
+
+type ListUnmeasuredPhotosRow struct {
+	ID        uuid.UUID
+	GalleryID uuid.UUID
+}
+
+func (q *Queries) ListUnmeasuredPhotos(ctx context.Context) ([]ListUnmeasuredPhotosRow, error) {
+	rows, err := q.db.Query(ctx, listUnmeasuredPhotos)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnmeasuredPhotosRow
+	for rows.Next() {
+		var i ListUnmeasuredPhotosRow
+		if err := rows.Scan(&i.ID, &i.GalleryID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -480,7 +520,7 @@ func (q *Queries) MarkPhotoMissing(ctx context.Context, id uuid.UUID) error {
 const markPhotoReady = `-- name: MarkPhotoReady :one
 UPDATE photos SET status = 'ready', drive_file_id = $2
 WHERE id = $1
-RETURNING id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at, missing_checked_at
+RETURNING id, gallery_id, drive_file_id, filename, mime, bytes, width, height, taken_at, position, status, created_at, missing_checked_at, copy_bytes
 `
 
 type MarkPhotoReadyParams struct {
@@ -505,8 +545,25 @@ func (q *Queries) MarkPhotoReady(ctx context.Context, arg MarkPhotoReadyParams) 
 		&i.Status,
 		&i.CreatedAt,
 		&i.MissingCheckedAt,
+		&i.CopyBytes,
 	)
 	return i, err
+}
+
+const measurePhoto = `-- name: MeasurePhoto :exec
+UPDATE photos SET copy_bytes = $1::bigint
+WHERE id = $2 AND copy_bytes IS NULL
+`
+
+type MeasurePhotoParams struct {
+	CopyBytes int64
+	ID        uuid.UUID
+}
+
+// Leaves alone a photo whose copies were stored since it was listed.
+func (q *Queries) MeasurePhoto(ctx context.Context, arg MeasurePhotoParams) error {
+	_, err := q.db.Exec(ctx, measurePhoto, arg.CopyBytes, arg.ID)
+	return err
 }
 
 const photoExists = `-- name: PhotoExists :one
@@ -520,18 +577,54 @@ func (q *Queries) PhotoExists(ctx context.Context, id uuid.UUID) (bool, error) {
 	return exists, err
 }
 
+const setCopyBytes = `-- name: SetCopyBytes :exec
+UPDATE photos SET copy_bytes = $1::bigint WHERE id = $2
+`
+
+type SetCopyBytesParams struct {
+	CopyBytes int64
+	ID        uuid.UUID
+}
+
+func (q *Queries) SetCopyBytes(ctx context.Context, arg SetCopyBytesParams) error {
+	_, err := q.db.Exec(ctx, setCopyBytes, arg.CopyBytes, arg.ID)
+	return err
+}
+
+const storageUsed = `-- name: StorageUsed :one
+SELECT COALESCE(SUM(p.copy_bytes), 0)::bigint AS used
+FROM photos p
+JOIN galleries g ON g.id = p.gallery_id
+WHERE g.owner_id = $1 AND p.id <> $2
+`
+
+type StorageUsedParams struct {
+	OwnerID uuid.UUID
+	Except  uuid.UUID
+}
+
+// Disk space of an owner's web copies, leaving out one photo if asked.
+func (q *Queries) StorageUsed(ctx context.Context, arg StorageUsedParams) (int64, error) {
+	row := q.db.QueryRow(ctx, storageUsed, arg.OwnerID, arg.Except)
+	var used int64
+	err := row.Scan(&used)
+	return used, err
+}
+
 const updatePhotoShape = `-- name: UpdatePhotoShape :exec
 UPDATE photos
 SET width = $1, height = $2,
-    taken_at = COALESCE($3::timestamptz, taken_at)
-WHERE id = $4
+    taken_at = COALESCE($3::timestamptz, taken_at),
+    copy_bytes = $4::bigint
+WHERE id = $5
 `
 
 type UpdatePhotoShapeParams struct {
-	Width   int32
-	Height  int32
-	TakenAt *time.Time
-	ID      uuid.UUID
+	Width     int32
+	Height    int32
+	TakenAt   *time.Time
+	CopyBytes int64
+	ID        uuid.UUID
 }
 
 // A photo with no capture time in its original keeps the one it has.
@@ -540,6 +633,7 @@ func (q *Queries) UpdatePhotoShape(ctx context.Context, arg UpdatePhotoShapePara
 		arg.Width,
 		arg.Height,
 		arg.TakenAt,
+		arg.CopyBytes,
 		arg.ID,
 	)
 	return err

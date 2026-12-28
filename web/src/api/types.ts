@@ -1,5 +1,9 @@
 // Mirrors the JSON returned by the Go server (internal/httpapi).
-export type Me = { id: string; email: string; name: string }
+export type Me = {
+  id: string; email: string; name: string
+  // Bytes on Palla's server; a limit of 0 means there is none.
+  storage?: { used: number; limit: number }
+}
 
 export type Gallery = {
   id: string; slug: string; title: string; createdAt: string; photoCount: number

@@ -57,6 +57,7 @@ describe('uploadPhoto', () => {
       width: 6000,
       height: 4000,
       takenAt: '2024-05-01T10:00:00.000Z',
+      copyBytes: 4,
     })
     expect(bodies['POST /api/photos/p1/complete']).toEqual({ driveFileId: 'drv1' })
     expect(progress).toHaveBeenLastCalledWith(1)

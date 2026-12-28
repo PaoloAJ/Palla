@@ -66,6 +66,8 @@ export type RegisterPhotoBody = {
   width: number
   height: number
   takenAt?: string
+  // Size of all the web copies together.
+  copyBytes: number
 }
 
 async function registerPhoto(galleryId: string, body: RegisterPhotoBody): Promise<{ photoId: string; uploadUrl: string }> {
@@ -153,7 +155,9 @@ export function errorCode(err: unknown): string {
 }
 
 // Failures where retrying (or pressing Retry) cannot help; the user must act instead.
-const TERMINAL_CODES = ['storage_full', 'reconnect_required', 'unsupported_type', 'too_large', 'unauthenticated']
+const TERMINAL_CODES = [
+  'storage_full', 'storage_limit', 'server_full', 'reconnect_required', 'unsupported_type', 'too_large', 'unauthenticated',
+]
 export function isTerminal(code: string): boolean {
   return TERMINAL_CODES.includes(code)
 }

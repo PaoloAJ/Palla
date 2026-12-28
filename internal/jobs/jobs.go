@@ -29,6 +29,7 @@ type Report struct {
 	Sessions  int
 	Orphans   int
 	Restored  int
+	Measured  int
 }
 
 // Runner runs the jobs once or on a timer.
@@ -103,7 +104,32 @@ func (r *Runner) RunOnce(ctx context.Context) Report {
 		}
 		return r.Galleries.RecheckMissing(ctx, recheckBatch)
 	})
+	step("measure_copies", &rep.Measured, func() (int, error) { return r.measure(ctx) })
 	return rep
+}
+
+// measure records the disk space of photos stored before Palla kept track.
+func (r *Runner) measure(ctx context.Context) (int, error) {
+	total := 0
+	for {
+		rows, err := r.Q.ListUnmeasuredPhotos(ctx)
+		if err != nil {
+			return total, err
+		}
+		for _, p := range rows {
+			n, err := r.Media.PhotoBytes(p.GalleryID, p.ID)
+			if err != nil {
+				return total, fmt.Errorf("measure photo %s: %w", p.ID, err)
+			}
+			if err := r.Q.MeasurePhoto(ctx, db.MeasurePhotoParams{ID: p.ID, CopyBytes: n}); err != nil {
+				return total, fmt.Errorf("measure photo %s: %w", p.ID, err)
+			}
+			total++
+		}
+		if len(rows) < 500 {
+			return total, nil
+		}
+	}
 }
 
 // cleanAbandoned deletes photos still uploading after 24 hours, then their

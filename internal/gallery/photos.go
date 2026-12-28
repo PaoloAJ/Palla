@@ -32,6 +32,9 @@ type PhotoInput struct {
 	Width    int32
 	Height   int32
 	TakenAt  *time.Time
+	// CopyBytes is the size of all the web copies the browser will send. Zero
+	// means it didn't say.
+	CopyBytes int64
 }
 
 func (in PhotoInput) validate() error {
@@ -56,6 +59,9 @@ func (in PhotoInput) validate() error {
 	if in.Bytes > maxPhotoBytes {
 		return ErrTooLarge
 	}
+	if in.CopyBytes < 0 || in.CopyBytes > maxPhotoCopies {
+		return fmt.Errorf("%w: copies must be 0-%d bytes", ErrInvalid, maxPhotoCopies)
+	}
 	return nil
 }
 
@@ -78,6 +84,9 @@ func (s *Service) RegisterPhoto(ctx context.Context, ownerID, galleryID uuid.UUI
 	if err := s.Media.CheckSpace(); err != nil {
 		return db.Photo{}, "", err
 	}
+	if err := s.checkLimit(ctx, ownerID, uuid.Nil, in.CopyBytes); err != nil {
+		return db.Photo{}, "", err
+	}
 	token, err := s.Tokens.Access(ctx, ownerID)
 	if err != nil {
 		return db.Photo{}, "", err
@@ -88,9 +97,16 @@ func (s *Service) RegisterPhoto(ctx context.Context, ownerID, galleryID uuid.UUI
 	if err != nil {
 		return db.Photo{}, "", mapDriveErr(fmt.Errorf("start upload: %w", err))
 	}
+	// Checked again now that Drive has answered: other photos may have been
+	// registered meanwhile.
+	s.storageMu.Lock()
+	defer s.storageMu.Unlock()
+	if err := s.checkLimit(ctx, ownerID, uuid.Nil, in.CopyBytes); err != nil {
+		return db.Photo{}, "", err
+	}
 	p, err := s.Q.CreatePhoto(ctx, db.CreatePhotoParams{
 		GalleryID: g.ID, Filename: in.Filename, Mime: in.Mime, Bytes: in.Bytes,
-		Width: in.Width, Height: in.Height, TakenAt: in.TakenAt,
+		Width: in.Width, Height: in.Height, TakenAt: in.TakenAt, CopyBytes: in.CopyBytes,
 	})
 	if err != nil {
 		return db.Photo{}, "", err
@@ -106,13 +122,34 @@ func (s *Service) ownedPhoto(ctx context.Context, ownerID, photoID uuid.UUID) (d
 	return row, err
 }
 
-// PutSize stores one web-sized JPEG copy of the owner's photo.
+// PutSize stores one web-sized JPEG copy of the owner's photo. Copies bigger
+// than what the photo was registered with count against the storage limit.
 func (s *Service) PutSize(ctx context.Context, ownerID, photoID uuid.UUID, size media.Size, r io.Reader) error {
 	row, err := s.ownedPhoto(ctx, ownerID, photoID)
 	if err != nil {
 		return err
 	}
-	return s.Media.Write(row.GalleryID, row.ID, size, r)
+	staged, err := s.Media.Stage(row.GalleryID, row.ID, size, r)
+	if err != nil {
+		return err
+	}
+	defer staged.Discard()
+
+	s.storageMu.Lock()
+	defer s.storageMu.Unlock()
+	others, err := s.Media.PhotoBytes(row.GalleryID, row.ID, size)
+	if err != nil {
+		return err
+	}
+	if total := others + staged.Bytes; !row.CopyBytes.Valid || total > row.CopyBytes.Int64 {
+		if err := s.checkLimit(ctx, ownerID, row.ID, total); err != nil {
+			return err
+		}
+		if err := s.Q.SetCopyBytes(ctx, db.SetCopyBytesParams{ID: row.ID, CopyBytes: total}); err != nil {
+			return err
+		}
+	}
+	return staged.Commit()
 }
 
 // Complete confirms the original landed in the gallery's Drive folder and

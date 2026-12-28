@@ -151,6 +151,7 @@ Set these in `.env.local` on your computer and in `/etc/palla/palla.env` on a se
 | `DRIVE_ROOT_NAME` | the Drive folder that holds the galleries. Default `Palla` |
 | `CONTACT_EMAIL` | optional. Shown on the landing and privacy pages |
 | `SOURCE_URL` | optional. The address of the source code, linked from the landing page. If you run a changed version for other people, link your own code here |
+| `STORAGE_LIMIT_GB` | how much space each photographer's web-sized copies may take, about 650 photos per GB. Default 5; 0 means no limit |
 | `TOKEN_ENCRYPTION_KEY` | encrypts the stored Google tokens: 32 bytes, base64 |
 | `COOKIE_SIGNING_KEY` | signs the cookies: 32 bytes or more, base64 |
 | `WEB_DEV` | development only, set by `make dev-api`. Client pages load their script and styles from the Vite dev server |

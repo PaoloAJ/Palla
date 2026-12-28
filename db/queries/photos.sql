@@ -1,7 +1,7 @@
 -- name: CreatePhoto :one
-INSERT INTO photos (gallery_id, filename, mime, bytes, width, height, taken_at, position)
+INSERT INTO photos (gallery_id, filename, mime, bytes, width, height, taken_at, copy_bytes, position)
 VALUES (
-    $1, $2, $3, $4, $5, $6, $7,
+    $1, $2, $3, $4, $5, $6, $7, sqlc.arg('copy_bytes')::bigint,
     (SELECT COALESCE(MAX(position), 0) + 1 FROM photos WHERE gallery_id = $1)
 )
 RETURNING *;
@@ -86,5 +86,24 @@ ORDER BY g.owner_id, p.gallery_id, p.position, p.id;
 -- A photo with no capture time in its original keeps the one it has.
 UPDATE photos
 SET width = sqlc.arg('width'), height = sqlc.arg('height'),
-    taken_at = COALESCE(sqlc.narg('taken_at')::timestamptz, taken_at)
+    taken_at = COALESCE(sqlc.narg('taken_at')::timestamptz, taken_at),
+    copy_bytes = sqlc.arg('copy_bytes')::bigint
 WHERE id = sqlc.arg('id');
+
+-- name: StorageUsed :one
+-- Disk space of an owner's web copies, leaving out one photo if asked.
+SELECT COALESCE(SUM(p.copy_bytes), 0)::bigint AS used
+FROM photos p
+JOIN galleries g ON g.id = p.gallery_id
+WHERE g.owner_id = sqlc.arg('owner_id') AND p.id <> sqlc.arg('except');
+
+-- name: SetCopyBytes :exec
+UPDATE photos SET copy_bytes = sqlc.arg('copy_bytes')::bigint WHERE id = sqlc.arg('id');
+
+-- name: ListUnmeasuredPhotos :many
+SELECT id, gallery_id FROM photos WHERE copy_bytes IS NULL ORDER BY id LIMIT 500;
+
+-- name: MeasurePhoto :exec
+-- Leaves alone a photo whose copies were stored since it was listed.
+UPDATE photos SET copy_bytes = sqlc.arg('copy_bytes')::bigint
+WHERE id = sqlc.arg('id') AND copy_bytes IS NULL;

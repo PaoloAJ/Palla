@@ -26,7 +26,7 @@ Rollout: the founder uses it first, then it opens to other photographers who sig
 - Drive → site sync. Photos added to the Drive folder outside Palla do **not** appear in the gallery. (Decided: one-way for now.)
 - Print / digital store, payments, payouts.
 - Website builder, invoices, contracts, booking.
-- Billing photographers. Added together with public sign-ups.
+- Billing photographers. Anyone with a Google account can sign up; a storage limit per photographer (§9) keeps that affordable.
 - Video, RAW/HEIC files, custom domains, branding beyond a logo.
 - Multiple servers / horizontal scaling.
 
@@ -186,6 +186,7 @@ photos
   taken_at        timestamptz null   -- from EXIF
   position        int                -- display order
   status          text               -- uploading | ready | missing
+  copy_bytes      bigint null        -- disk space of the web copies; null until measured
   created_at      timestamptz
 
 gallery_visitors
@@ -278,6 +279,7 @@ Client enters an email once per gallery (trimmed, lowercased, not verified in v1
 - **Origin check:** `POST`, `PUT`, `PATCH` and `DELETE` on every route must carry an `Origin` equal to the origin of `PUBLIC_URL` (scheme, host and port, case-insensitive, default ports normalised). With no `Origin`, the request passes only when `Sec-Fetch-Site` is absent, `same-origin` or `none`. Otherwise 403: JSON routes answer `{"error":"bad_origin"}`, `/g/:slug/unlock` an HTML page.
 - **Security headers** on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, and `Cache-Control: no-store` unless the handler sets its own, because Cloudflare otherwise keeps even a 404. With an https `PUBLIC_URL`, also `Strict-Transport-Security` for a year.
 - **https only:** with an https `PUBLIC_URL`, a page load the proxy marks `X-Forwarded-Proto: http` is redirected to the same path over https. The header counts only from a loopback address, like `CF-Connecting-IP`.
+- **Storage limit:** each photographer's web copies may take `STORAGE_LIMIT_GB` (default 5, about 3,300 photos; 0 for no limit). Originals are in their Drive and don't count. The browser says how big a photo's copies are when it registers it, and that space is held from then on, so a photo that won't fit is refused (403 `storage_limit`) before its original goes to Drive. Copies that turn out bigger count at their real size. Deleting a photo gives its space back, and an abandoned upload's is freed when the hourly job removes it. The Account page shows the total. The limit is per Google account, so the disk space check below is the backstop.
 - **Disk space:** new photos and copies are refused (507 `server_full`) while less than 2 GB is free, so uploads can't fill the disk Postgres is on.
 - **JSON bodies:** every JSON endpoint decodes strictly (unknown keys, trailing data and a `null` body give 400 `invalid_request`) behind a 16 KiB cap (`DELETE /api/me` 4 KiB); over the cap is 413 `request_too_large`, and a body that isn't `application/json` is 415 `unsupported_media_type`.
 - Gallery slugs and photo IDs are unguessable; every `/img` and `/dl` request is access-checked anyway.
@@ -326,7 +328,7 @@ Decided: the `palla` binary runs under **systemd** on the home Debian server, Po
 - Client IP (for rate limiting) comes from the `CF-Connecting-IP` header, trusted only when the request arrives from a loopback address, which only `cloudflared` can do (8.4).
 - Cloudflare caveats: their terms discourage proxying mainly large files/images, which is fine at v1 scale. The free plan caps request bodies at 100 MB; that doesn't affect us because originals go straight to Drive and copies are small.
 - Home connection is 1 Gb fiber. Client load isn't planned for in v1.
-- Before public sign-ups, revisit ingress: move to a small VPS relay (Caddy + WireGuard to home) if download volume grows.
+- If download volume grows, revisit ingress: move to a small VPS relay (Caddy + WireGuard to home).
 
 ### Backups, monitoring, logs
 - **Backups:** `palla-backup.timer` runs `palla-backup.service` nightly at 03:30 (`Persistent=true`), which runs `/usr/local/lib/palla/backup.sh` as `palla` (peer auth): `pg_dump -Fc palla` to `palla-YYYY-MM-DD-HHMMSS.dump.tmp` (the time keeps same-day dumps, such as a pre-deploy one and the nightly one, from replacing each other), renamed to `.dump` on success, and dumps older than 14 days are deleted. A failed dump leaves no `.dump` and the unit fails. Media is rebuildable from Drive (§8.8); originals are in photographers' Drives.

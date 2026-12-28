@@ -277,3 +277,31 @@ func TestRunnerSurvivesQueryFailure(t *testing.T) {
 		t.Errorf("recovered report = %+v", rep)
 	}
 }
+
+// Photos from before Palla kept track are measured once.
+func TestMeasuresOldPhotos(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	old, recent := f.photo(t, "ready", 0), f.photo(t, "ready", 0)
+	if err := f.store.Write(f.g.ID, old.ID, media.Large, bytes.NewReader(append(jpeg, 1, 2, 3))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.tx.Exec(ctx, "UPDATE photos SET copy_bytes = CASE WHEN id = $1 THEN NULL ELSE 40 END", old.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rep := f.r.RunOnce(ctx); rep.Measured != 1 {
+		t.Errorf("measured = %d, want 1", rep.Measured)
+	}
+	for _, tc := range []struct {
+		id   uuid.UUID
+		want int64
+	}{{old.ID, 13}, {recent.ID, 40}} {
+		var got int64
+		if err := f.tx.QueryRow(ctx, "SELECT copy_bytes FROM photos WHERE id = $1", tc.id).Scan(&got); err != nil || got != tc.want {
+			t.Errorf("copy_bytes = %d, %v; want %d", got, err, tc.want)
+		}
+	}
+	if rep := f.r.RunOnce(ctx); rep.Measured != 0 {
+		t.Errorf("measured again: %d", rep.Measured)
+	}
+}
