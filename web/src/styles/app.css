@@ -552,6 +552,63 @@ a.button:hover {
   color: inherit;
 }
 
+/* How much of the storage limit is used, and by which galleries. */
+
+.storage-total {
+  height: 6px;
+  margin-bottom: 20px;
+  background: var(--line);
+}
+
+.storage-total div,
+.storage-bar div {
+  min-width: 2px;
+  height: 100%;
+  background: var(--ink);
+}
+
+.storage-list {
+  margin: -8px 0 0;
+  padding: 0 0 12px;
+  list-style: none;
+  font-size: 0.9375rem;
+}
+
+.storage-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px 72px;
+  align-items: center;
+  gap: 0 24px;
+}
+
+.storage-list a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.storage-list a:hover {
+  text-decoration: underline;
+}
+
+.storage-list span {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-bar {
+  grid-area: 1 / 2;
+  height: 4px;
+}
+
+.storage-more {
+  margin: -12px 0 8px;
+  font-size: 0.9375rem;
+}
+
 .settings-form {
   display: flex;
   flex-wrap: wrap;
@@ -718,6 +775,16 @@ a.button:hover {
 
   .picks-photos {
     --pick: 120px;
+  }
+
+  /* The bar goes under the name, as wide as the page. */
+  .storage-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    margin-bottom: 8px;
+  }
+
+  .storage-bar {
+    grid-area: 2 / 1 / auto / -1;
   }
 
   /* The main action of the page, in reach of a thumb. */

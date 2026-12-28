@@ -5,7 +5,7 @@ import type { Me } from '../api/types'
 import AppHeader from '../components/AppHeader'
 import ErrorMessage from '../components/ErrorMessage'
 import SettingsRow from '../components/SettingsRow'
-import { storageUsed } from '../lib/wording'
+import StorageRow from '../components/StorageRow'
 
 export default function AccountPage() {
   const navigate = useNavigate()
@@ -78,12 +78,7 @@ export default function AccountPage() {
                 </button>
               }
             />
-            {storage && (
-              <SettingsRow
-                label="Storage"
-                value={`${storageUsed(storage)}. Your originals are in your Google Drive and don't count.`}
-              />
-            )}
+            {storage && <StorageRow storage={storage} />}
             <SettingsRow
               label="Privacy"
               value="What Palla keeps, and why"

@@ -165,6 +165,14 @@ type storageJSON struct {
 	Used int64 `json:"used"`
 	// Limit is 0 when there is none.
 	Limit int64 `json:"limit"`
+	// Galleries that take any, largest first.
+	Galleries []galleryStorageJSON `json:"galleries"`
+}
+
+type galleryStorageJSON struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Used  int64  `json:"used"`
 }
 
 func (d Deps) me(c *gin.Context) {
@@ -182,7 +190,16 @@ func (d Deps) me(c *gin.Context) {
 			abortJSON(c, http.StatusInternalServerError, "internal")
 			return
 		}
-		me.Storage = &storageJSON{Used: st.Used, Limit: st.Limit}
+		rows, err := d.Galleries.StorageByGallery(c.Request.Context(), u.ID)
+		if err != nil {
+			slog.Error("storage by gallery", "err", err)
+			abortJSON(c, http.StatusInternalServerError, "internal")
+			return
+		}
+		me.Storage = &storageJSON{Used: st.Used, Limit: st.Limit, Galleries: make([]galleryStorageJSON, len(rows))}
+		for i, g := range rows {
+			me.Storage.Galleries[i] = galleryStorageJSON{ID: g.ID.String(), Title: g.Title, Used: g.Used}
+		}
 	}
 	c.JSON(http.StatusOK, me)
 }

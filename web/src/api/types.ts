@@ -2,7 +2,13 @@
 export type Me = {
   id: string; email: string; name: string
   // Bytes on Palla's server; a limit of 0 means there is none.
-  storage?: { used: number; limit: number }
+  storage?: Storage
+}
+
+export type Storage = {
+  used: number; limit: number
+  // The ones that take any, largest first.
+  galleries: { id: string; title: string; used: number }[]
 }
 
 export type Gallery = {

@@ -591,6 +591,44 @@ func (q *Queries) SetCopyBytes(ctx context.Context, arg SetCopyBytesParams) erro
 	return err
 }
 
+const storageByGallery = `-- name: StorageByGallery :many
+SELECT g.id, g.title, SUM(p.copy_bytes)::bigint AS used
+FROM photos p
+JOIN galleries g ON g.id = p.gallery_id
+WHERE g.owner_id = $1
+GROUP BY g.id
+HAVING SUM(p.copy_bytes) > 0
+ORDER BY used DESC, g.title, g.id
+`
+
+type StorageByGalleryRow struct {
+	ID    uuid.UUID
+	Title string
+	Used  int64
+}
+
+// Disk space of each gallery's web copies, largest first, without the galleries
+// that take none.
+func (q *Queries) StorageByGallery(ctx context.Context, ownerID uuid.UUID) ([]StorageByGalleryRow, error) {
+	rows, err := q.db.Query(ctx, storageByGallery, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StorageByGalleryRow
+	for rows.Next() {
+		var i StorageByGalleryRow
+		if err := rows.Scan(&i.ID, &i.Title, &i.Used); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const storageUsed = `-- name: StorageUsed :one
 SELECT COALESCE(SUM(p.copy_bytes), 0)::bigint AS used
 FROM photos p

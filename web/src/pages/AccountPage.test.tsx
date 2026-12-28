@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AccountPage from './AccountPage'
@@ -36,13 +36,64 @@ describe('AccountPage', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows how much storage is used', async () => {
+  const gallery = (n: number) => ({ id: `g${n}`, title: `Shoot ${n}`, used: (10 - n) * 1e8 })
+
+  function stubStorage(storage: object) {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(
-      JSON.stringify({ id: 'u1', email: 'Photo@Example.com', name: 'Photo', storage: { used: 1.2e9, limit: 5e9 } }), { status: 200 },
+      JSON.stringify({ id: 'u1', email: 'Photo@Example.com', name: 'Photo', storage }), { status: 200 },
     )))
+  }
+
+  const width = (el: Element | null) => (el as HTMLElement).style.width
+
+  it('shows how much of the storage limit is used', async () => {
+    stubStorage({ used: 1.25e9, limit: 5e9, galleries: [gallery(1)] })
     await renderPage()
     expect(screen.getByRole('heading', { name: 'Storage' })).toBeInTheDocument()
-    expect(screen.getByText(/^1\.2 GB of 5 GB used\./)).toBeInTheDocument()
+    expect(screen.getByText(/^1\.3 GB of 5 GB used, with room for about 3,000 more photos\./)).toBeInTheDocument()
+    expect(width(document.querySelector('.storage-total > div'))).toBe('25%')
+  })
+
+  it('keeps the bar inside its track when more than the limit is used', async () => {
+    stubStorage({ used: 6e9, limit: 5e9, galleries: [] })
+    await renderPage()
+    expect(width(document.querySelector('.storage-total > div'))).toBe('100%')
+    expect(screen.queryByRole('list')).not.toBeInTheDocument()
+  })
+
+  it('has no bar to fill without a limit, only the galleries', async () => {
+    stubStorage({ used: 1.7e9, limit: 0, galleries: [gallery(1), gallery(2)] })
+    await renderPage()
+    expect(screen.getByText(/^1\.7 GB used\. Your account has no limit\./)).toBeInTheDocument()
+    expect(document.querySelector('.storage-total')).toBeNull()
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('links each gallery, with a bar measured against the largest', async () => {
+    stubStorage({ used: 1.3e9, limit: 5e9, galleries: [{ id: 'a', title: 'Harbor', used: 8e8 }, { id: 'b', title: 'Park', used: 2e8 }] })
+    await renderPage()
+    const [first, second] = screen.getAllByRole('listitem')
+    expect(within(second).getByRole('link', { name: 'Park' })).toHaveAttribute('href', '/galleries/b')
+    expect(second).toHaveTextContent('200 MB')
+    expect(width(first.querySelector('.storage-bar > div'))).toBe('100%')
+    expect(width(second.querySelector('.storage-bar > div'))).toBe('25%')
+  })
+
+  it('lists the five largest until asked for all', async () => {
+    stubStorage({ used: 3e9, limit: 5e9, galleries: [1, 2, 3, 4, 5, 6, 7].map(gallery) })
+    await renderPage()
+    expect(screen.getAllByRole('listitem')).toHaveLength(5)
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 7 galleries' }))
+    expect(screen.getAllByRole('listitem')).toHaveLength(7)
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }))
+    expect(screen.getAllByRole('listitem')).toHaveLength(5)
+  })
+
+  it('has nothing to expand with five galleries', async () => {
+    stubStorage({ used: 3e9, limit: 5e9, galleries: [1, 2, 3, 4, 5].map(gallery) })
+    await renderPage()
+    expect(screen.getAllByRole('listitem')).toHaveLength(5)
+    expect(screen.queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument()
   })
 
   it('keeps the button disabled until the email matches, ignoring case and spaces', async () => {
