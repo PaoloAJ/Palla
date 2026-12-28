@@ -109,8 +109,20 @@
 
 .sign-in {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
   padding: 96px 0;
+  text-align: center;
+}
+
+.sign-in p {
+  max-width: 28rem;
+  margin: 0;
+}
+
+.sign-in a:not(.sign-in-button) {
+  color: var(--plum);
 }
 
 .sign-in-button {

@@ -1,0 +1,45 @@
+{{define "content" -}}
+<header class="page-header">
+<div class="heading">
+<h1>Privacy policy</h1>
+</div>
+</header>
+<main class="notice policy">
+<p>Palla lets photographers deliver photo galleries to their clients. This page says what Palla keeps, why, and how to have it removed. Last updated December 27, 2026.</p>
+
+<h2>If you're a photographer</h2>
+<p>You sign in with Google. Palla keeps:</p>
+<ul>
+<li>your name, email address and Google account ID, to recognize you when you sign in;</li>
+<li>the access Google gives Palla to your Drive, stored encrypted;</li>
+<li>your galleries: titles, settings, scrambled (hashed) passwords, and each photo's file name, type, size, dimensions and capture time;</li>
+<li>smaller copies of your photos, to show in your galleries.</li>
+</ul>
+
+<h2>Google Drive</h2>
+<p>Your original photos are stored in your own Google Drive, not on Palla's server. Palla can only see and manage the files and folders it creates there. It uses that access to save your uploads, to pass on the originals when someone downloads them, to check that they still exist, to remake the smaller copies if they're lost, and to move them to your Drive's trash when you delete them in Palla.</p>
+<p>Palla's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+<h2>If you're viewing a gallery</h2>
+<p>You don't need an account. If you save favorites, Palla asks for your email address and keeps it with your picks. The photographer who shared the gallery can see both. Palla doesn't use your address for anything else.</p>
+
+<h2>Cookies</h2>
+<p>Palla only uses cookies it needs to work. They keep photographers signed in (30 days), keep a password gallery unlocked (30 days), and remember your favorites and chosen layout (one year). The light or dark theme is saved in your browser.</p>
+
+<h2>Who else handles your data</h2>
+<p>Google stores the originals and handles sign-in. Cloudflare carries the traffic between your browser and Palla. Palla uses your IP address for a short time to limit repeated requests, and doesn't save it to its database. There are no ads or analytics, and your data is never sold.</p>
+
+<h2>Removing your data</h2>
+<ul>
+<li>Deleting a photo or gallery removes it from Palla, along with its favorites and, for a gallery, the email addresses of the people who saved them. The originals go to your Drive's trash.</li>
+<li>Deleting your account, on the Account page, removes your galleries and everything listed above, and asks Google to end Palla's access to your account. Your photos stay in your Drive.</li>
+<li>If you saved favorites in a gallery and want your email address removed, ask the photographer who shared it{{if .Contact}}, or write to the address below{{end}}.</li>
+</ul>
+<p>Database backups are kept for about two weeks, so deleted information can stay in them for that long.</p>
+{{- if .Contact}}
+
+<h2>Contact</h2>
+<p>Questions or requests: <a href="mailto:{{.Contact}}">{{.Contact}}</a></p>
+{{- end}}
+</main>
+{{- end}}

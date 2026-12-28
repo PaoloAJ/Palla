@@ -136,6 +136,7 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	pages.Contact = cfg.ContactEmail
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,

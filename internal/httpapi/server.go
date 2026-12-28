@@ -98,6 +98,8 @@ func New(d Deps) http.Handler {
 	// Client gallery pages, rendered on the server. The owner's session lets
 	// them past their own gallery's password.
 	if d.Client != nil {
+		engine.GET("/privacy", gin.WrapF(d.Client.Privacy))
+		engine.HEAD("/privacy", gin.WrapF(d.Client.Privacy))
 		viewer := optionalUser(d.Sessions)
 		client := engine.Group("/g/:slug")
 		client.GET("", viewer, d.galleryPage)

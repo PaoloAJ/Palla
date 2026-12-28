@@ -605,3 +605,28 @@ func TestEagerSizesFollowViewCookie(t *testing.T) {
 	check("bogus", "palla_view=bogus", today, false)
 	check("other cookies", "a=b; palla_view=reel; c=d", "100vw", true)
 }
+
+func TestPrivacyPage(t *testing.T) {
+	p, err := New(&fakeGalleries{}, built, "https://palla.example", time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func() string {
+		w := httptest.NewRecorder()
+		p.Privacy(w, httptest.NewRequest("GET", "/privacy", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status %d", w.Code)
+		}
+		return w.Body.String()
+	}
+	if body := get(); strings.Contains(body, "mailto:") || strings.Contains(body, "address below") {
+		t.Error("a contact is mentioned though none is set")
+	}
+	p.Contact = "hello@palla.example"
+	body := get()
+	for _, want := range []string{"Limited Use requirements", `href="mailto:hello@palla.example"`, "address below"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}

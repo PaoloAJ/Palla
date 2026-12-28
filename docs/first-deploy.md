@@ -8,7 +8,15 @@ The server half (setup, deploy, rollback, backup and restore, rebuild command, r
 
 In the Google Cloud project, create a second OAuth client for production ("Palla", type Web application) with the redirect URI `https://<your hostname>/auth/google/callback`.
 
-**Set the consent screen's publishing status to "In production" before real use.** While it is "Testing", Google expires every refresh token after 7 days: each photographer would have to reconnect weekly, and client downloads stop until they do. Google doesn't require verification for apps that only use non-sensitive scopes; check in the console that `drive.file` is listed as one. Anyone who signed in while it was in Testing should sign in again afterwards.
+On the Branding page, set:
+
+- **Home page:** `https://<your hostname>/`
+- **Privacy policy:** `https://<your hostname>/privacy` (Palla serves it; `CONTACT_EMAIL` sets the address it shows)
+- **Authorized domains:** your domain
+
+Google won't publish the app without the first two. Leave the logo out: uploading one means the app has to be verified.
+
+**Then set the publishing status to "In production" before real use** (Audience page, "Publish app"). While it is "Testing", only listed test users can sign in, and Google expires every refresh token after 7 days: each photographer would have to reconnect weekly, and client downloads stop until they do. Google lists `drive.file` as a non-sensitive scope. Anyone who signed in while it was in Testing should sign in again afterwards.
 
 ## 2. Server
 
@@ -61,6 +69,7 @@ Then edit `/etc/palla/palla.env` on the server (`sudo nano /etc/palla/palla.env`
 - `PUBLIC_URL`: `https://<your hostname>`, without a trailing slash;
 - `LISTEN_ADDR`: leave it, unless something else on the server already uses port 8080 (`sudo ss -tlnp 'sport = :8080'`). Then pick a free one, such as `127.0.0.1:8090`; the deploy's health check follows it;
 - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: from step 1;
+- `CONTACT_EMAIL`: optional, shown on the public privacy page;
 - `TOKEN_ENCRYPTION_KEY` and `COOKIE_SIGNING_KEY`: a separate `openssl rand -base64 32` for each.
 
 Save a copy of this file in a password manager, away from the backups.
