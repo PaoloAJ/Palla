@@ -1,7 +1,7 @@
+import { photoSrcset } from '../shared/photoSizes'
+
 // Full-screen viewer for the client gallery grid. Without JavaScript, tile
 // links open the large image directly; in reel view a tap does nothing.
-
-const srcset = (id: string) => `/img/${id}/m 1600w, /img/${id}/l 2560w`
 
 // Photo ids are written into the hash as they are, so they are compared raw;
 // decoding would throw on a malformed link.
@@ -18,6 +18,11 @@ function textButton(label: string, onClick: () => void): HTMLButtonElement {
 export function createViewer(grid: HTMLElement, root: HTMLElement = document.documentElement) {
   const links = [...grid.querySelectorAll<HTMLAnchorElement>('a[data-photo]')]
   const id = (i: number) => links[i].dataset.photo as string
+  const tileImg = (i: number) => links[i].querySelector('img') as HTMLImageElement
+  const srcset = (i: number) => {
+    const t = tileImg(i)
+    return photoSrcset(id(i), Number(t.getAttribute('width')), Number(t.getAttribute('height')), ['m', 'l'])
+  }
   let current = -1
   let pushed = false
   let start: { x: number; y: number } | null = null
@@ -28,7 +33,7 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   el.setAttribute('aria-modal', 'true')
   el.setAttribute('aria-label', 'Photo viewer')
   el.hidden = true
-  const img = document.createElement('img')
+  let img = document.createElement('img')
   img.sizes = '100vw'
   const count = document.createElement('span')
   const prevButton = textButton('Previous', prev)
@@ -89,20 +94,26 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   function show(i: number) {
     const changed = current !== -1 && !el.hidden
     current = i
-    img.srcset = srcset(id(i))
-    img.alt = links[i].querySelector('img')?.alt ?? ''
+    // A fresh element, because an <img> keeps showing its old photo until the
+    // new one arrives. Until then the grid's copy shows through from behind.
+    const fresh = document.createElement('img')
+    const tile = tileImg(i)
+    const preview = tile.complete && tile.currentSrc ? tile.currentSrc : `/img/${id(i)}/s`
+    fresh.style.backgroundImage = `url("${preview}")`
+    fresh.addEventListener('load', () => (fresh.style.backgroundImage = ''))
+    fresh.sizes = '100vw'
+    fresh.srcset = srcset(i)
+    fresh.alt = tile.alt
+    // Plays the photo-change fade.
+    if (changed) fresh.className = 'viewer-change'
+    img.replaceWith(fresh)
+    img = fresh
     download?.setAttribute('href', '/dl/photo/' + id(i))
-    if (changed) {
-      // Restart the photo-change fade.
-      img.classList.remove('viewer-change')
-      void img.offsetWidth
-      img.classList.add('viewer-change')
-    }
     for (const n of [neighbor(i, -1), neighbor(i, 1)]) {
       if (n === -1) continue
       const pre = new Image()
       pre.sizes = '100vw'
-      pre.srcset = srcset(id(n))
+      pre.srcset = srcset(n)
     }
     refreshBar()
   }
@@ -154,6 +165,7 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     // Drop the photo, so the next open starts blank instead of showing this
     // one until the new image loads.
     img.removeAttribute('srcset')
+    img.style.backgroundImage = ''
     img.alt = ''
     img.classList.remove('viewer-change')
     links[current].focus()

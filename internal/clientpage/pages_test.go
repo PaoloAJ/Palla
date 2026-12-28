@@ -186,7 +186,7 @@ func TestOpenGallery(t *testing.T) {
 
 	id1 := "00000000-0000-0000-0000-000000000001"
 	first := `<li style="--r:1.5000"><a href="/img/` + id1 + `/l" data-photo="` + id1 + `" data-index="0">` +
-		`<img src="/img/` + id1 + `/s" srcset="/img/` + id1 + `/s 400w, /img/` + id1 + `/m 1600w" ` +
+		`<img src="/img/` + id1 + `/s" srcset="/img/` + id1 + `/s 400w, /img/` + id1 + `/t 800w, /img/` + id1 + `/m 1600w" ` +
 		`sizes="(min-width: 640px) 300px, 100vw" data-sizes="(min-width: 640px) 300px, 180px" width="3000" height="2000" alt="Photo 1 of 10" decoding="async" ` +
 		`loading="eager" fetchpriority="high"></a>` +
 		`<button type="button" class="heart" data-photo="` + id1 + `" aria-pressed="false" aria-label="Favorite photo 1" hidden></button></li>`
@@ -244,6 +244,18 @@ func TestExtremeRatios(t *testing.T) {
 	mustContain(t, body,
 		`<li style="--r:10.0000">`, `sizes="(min-width: 640px) 2000px, 100vw" data-sizes="(min-width: 640px) 2000px, 1200px"`,
 		`<li style="--r:0.1000">`, `sizes="(min-width: 640px) 20px, 100vw" data-sizes="(min-width: 640px) 20px, 12px"`,
+	)
+}
+
+// The widths in srcset are the copies' real ones: a portrait's are narrower
+// than its long edge, and a small photo's copies are all its own size.
+func TestSrcsetUsesRealWidths(t *testing.T) {
+	_, body := get(t, &fakeGalleries{view: openView("Mixed", photo(1, 4000, 6000), photo(2, 600, 500), photo(3, 0, 0))})
+	id := func(n int) string { return fmt.Sprintf("/img/00000000-0000-0000-0000-%012d", n) }
+	mustContain(t, body,
+		`srcset="`+id(1)+`/s 267w, `+id(1)+`/t 533w, `+id(1)+`/m 1067w"`,
+		`srcset="`+id(2)+`/s 400w, `+id(2)+`/m 600w"`,
+		`srcset="`+id(3)+`/s 400w, `+id(3)+`/t 800w, `+id(3)+`/m 1600w"`,
 	)
 }
 

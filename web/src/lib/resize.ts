@@ -1,13 +1,10 @@
 import exifr from 'exifr'
 import type { SizeName } from '../api/types'
+import { SIZES, fitWithin } from '../shared/photoSizes'
 
-export const SIZES: Record<SizeName, number> = { s: 400, m: 1600, l: 2560 }
-
-export function fitWithin(w: number, h: number, longEdge: number): { width: number; height: number } {
-  const scale = Math.min(1, longEdge / Math.max(w, h))
-  // A zero edge can't be drawn or encoded; keep at least 1px.
-  return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) }
-}
+// Fine detail is what suffers from compression, and only the large copy is
+// looked at closely. internal/media/render.go has the same.
+const quality = (size: SizeName) => (size === 'l' ? 0.9 : 0.82)
 
 // The camera's wall clock, as the same digits with a Z. EXIF DateTimeOriginal
 // has no zone, so converting it through a Date would shift it by the browser's
@@ -57,8 +54,10 @@ export async function makeCopies(file: File): Promise<{
       // JPEG has no alpha; without this, transparent PNG pixels come out black.
       ctx.fillStyle = '#fff'
       ctx.fillRect(0, 0, width, height)
+      // The default is the fastest setting, which leaves small copies jagged.
+      ctx.imageSmoothingQuality = 'high'
       ctx.drawImage(bitmap, 0, 0, width, height)
-      copies[size] = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.82 })
+      copies[size] = await canvas.convertToBlob({ type: 'image/jpeg', quality: quality(size) })
     }
     return { width: bitmap.width, height: bitmap.height, takenAt, copies }
   } finally {

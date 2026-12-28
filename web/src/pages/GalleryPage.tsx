@@ -8,6 +8,7 @@ import ThemeControl from '../components/ThemeControl'
 import { copyText } from '../lib/clipboard'
 import { runQueue, uploadPhoto } from '../lib/uploader'
 import type { UploadState } from '../lib/uploader'
+import { photoSrcset } from '../shared/photoSizes'
 
 type Row = {
   key: number
@@ -21,6 +22,11 @@ const MAX_BYTES = 200 << 20
 
 const byPosition = (a: Photo, b: Photo) => a.position - b.position
 let nextKey = 1
+
+// auto lets the browser measure the tile itself. The rest is for browsers
+// without it: the grid's row heights plus the usual stretch to fill a row.
+const tileSizes = (ratio: number) =>
+  `auto, (min-width: 640px) ${Math.round(ratio * 240)}px, ${Math.round(ratio * 160)}px`
 
 export default function GalleryPage() {
   const { id = '' } = useParams()
@@ -274,11 +280,13 @@ export default function GalleryPage() {
               <div className="photo-placeholder" role="img" aria-label={p.filename} />
             ) : (
               <img
+                loading="lazy"
+                sizes={tileSizes(p.width / p.height)}
+                srcSet={photoSrcset(p.id, p.width, p.height, ['s', 't', 'm'])}
                 src={`/img/${p.id}/s`}
                 alt={p.filename}
                 width={p.width}
                 height={p.height}
-                loading="lazy"
               />
             )}
             <div className="photo-meta">

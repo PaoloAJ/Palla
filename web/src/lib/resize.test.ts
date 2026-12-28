@@ -1,26 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import exifr from 'exifr'
-import { fitWithin, makeCopies } from './resize'
+import { makeCopies } from './resize'
 
 vi.mock('exifr', () => ({ default: { parse: vi.fn() } }))
-
-describe('fitWithin', () => {
-  it('scales a landscape image to the long edge', () => {
-    expect(fitWithin(6000, 4000, 400)).toEqual({ width: 400, height: 267 })
-  })
-  it('scales a portrait image to the long edge', () => {
-    expect(fitWithin(4000, 6000, 1600)).toEqual({ width: 1067, height: 1600 })
-  })
-  it('never upscales', () => {
-    expect(fitWithin(300, 200, 400)).toEqual({ width: 300, height: 200 })
-  })
-  // A canvas with a zero edge can't be encoded, so a very thin panorama or
-  // strip would fail to upload. The short edge never drops below 1px.
-  it('keeps at least one pixel on the short edge', () => {
-    expect(fitWithin(10000, 10, 400)).toEqual({ width: 400, height: 1 })
-    expect(fitWithin(8, 20000, 1600)).toEqual({ width: 1, height: 1600 })
-  })
-})
 
 describe('makeCopies', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -75,8 +57,41 @@ describe('makeCopies', () => {
     const fills = stubCanvas()
     vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 100, height: 100, close: vi.fn() })))
     await makeCopies(new File(['x'], 'a.png', { type: 'image/png' }))
-    expect(fills).toHaveLength(3)
+    expect(fills).toHaveLength(4)
     for (const f of fills) expect(f).toBe('fillStyle=#fff,fillRect,drawImage')
+  })
+})
+
+describe('copy quality', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shrinks smoothly and compresses the large copy more lightly', async () => {
+    const made: { edge: number; smoothing?: string; quality?: number }[] = []
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        ctx = { fillRect: () => {}, drawImage: () => void (this.drawnWith = this.ctx.imageSmoothingQuality) } as {
+          imageSmoothingQuality?: string
+        }
+        drawnWith?: string
+        constructor(public width: number) {}
+        getContext() {
+          return this.ctx
+        }
+        convertToBlob = async (o: { quality: number }) => {
+          made.push({ edge: this.width, smoothing: this.drawnWith, quality: o.quality })
+          return new Blob(['j'], { type: 'image/jpeg' })
+        }
+      },
+    )
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 6000, height: 4000, close: vi.fn() })))
+    await makeCopies(new File(['x'], 'a.jpg'))
+    expect(made).toEqual([
+      { edge: 400, smoothing: 'high', quality: 0.82 },
+      { edge: 800, smoothing: 'high', quality: 0.82 },
+      { edge: 1600, smoothing: 'high', quality: 0.82 },
+      { edge: 2560, smoothing: 'high', quality: 0.9 },
+    ])
   })
 })
 

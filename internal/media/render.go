@@ -15,11 +15,17 @@ import (
 	"golang.org/x/image/draw"
 )
 
-// The browser's rules for web copies (web/src/lib/resize.ts): long edges of
-// 400, 1600 and 2560 px, never upscaled, JPEG quality 0.82 on white.
-const JPEGQuality = 82
+// The browser's rules for web copies (web/src/shared/photoSizes.ts and
+// web/src/lib/resize.ts): long edges of 400, 800, 1600 and 2560 px, never
+// upscaled, on white, JPEG quality 0.82 and 0.9 for the large one.
+var longEdges = map[Size]int{Small: 400, Tile: 800, Medium: 1600, Large: 2560}
 
-var longEdges = map[Size]int{Small: 400, Medium: 1600, Large: 2560}
+func jpegQuality(s Size) int {
+	if s == Large {
+		return 90
+	}
+	return 82
+}
 
 // LongEdge is the most pixels the longer side of a size may have.
 func LongEdge(s Size) int { return longEdges[s] }
@@ -147,9 +153,9 @@ func scale(img image.Image, w, h int) image.Image {
 	return dst
 }
 
-// EncodeJPEG writes img as a JPEG at the browser's quality.
-func EncodeJPEG(w io.Writer, img image.Image) error {
-	return jpeg.Encode(w, img, &jpeg.Options{Quality: JPEGQuality})
+// EncodeJPEG writes img as a JPEG at the browser's quality for that size.
+func EncodeJPEG(w io.Writer, img image.Image, s Size) error {
+	return jpeg.Encode(w, img, &jpeg.Options{Quality: jpegQuality(s)})
 }
 
 // Copies renders every size of a stored image, upright for its EXIF

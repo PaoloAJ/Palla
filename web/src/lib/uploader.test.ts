@@ -9,7 +9,7 @@ vi.mock('./resize', () => ({
     width: 6000,
     height: 4000,
     takenAt: '2024-05-01T10:00:00.000Z',
-    copies: { s: new Blob(['s']), m: new Blob(['m']), l: new Blob(['l']) },
+    copies: { s: new Blob(['s']), t: new Blob(['t']), m: new Blob(['m']), l: new Blob(['l']) },
   })),
 }))
 
@@ -45,6 +45,7 @@ describe('uploadPhoto', () => {
       'POST /api/galleries/g1/photos',
       'PUT http://drive/u',
       'PUT /api/photos/p1/sizes/s',
+      'PUT /api/photos/p1/sizes/t',
       'PUT /api/photos/p1/sizes/m',
       'PUT /api/photos/p1/sizes/l',
       'POST /api/photos/p1/complete',
@@ -81,7 +82,7 @@ const copiesFor = () => ({
   width: 6000,
   height: 4000,
   takenAt: null,
-  copies: { s: new Blob(['s']), m: new Blob(['m']), l: new Blob(['l']) },
+  copies: { s: new Blob(['s']), t: new Blob(['t']), m: new Blob(['m']), l: new Blob(['l']) },
 })
 
 describe('uploadPhoto ordering', () => {

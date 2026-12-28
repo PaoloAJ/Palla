@@ -4,6 +4,11 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, errorCode } from '../api/client'
 import type { Gallery } from '../api/types'
 import ErrorMessage from '../components/ErrorMessage'
+import { photoSrcset } from '../shared/photoSizes'
+
+// A cover's shape isn't known here, so it counts as a portrait, the narrowest
+// its copies are likely to be. A landscape cover may load one size too large.
+const coverSrcset = (id: string) => photoSrcset(id, 4000, 6000, ['s', 't', 'm'])
 
 export default function Dashboard() {
   const navigate = useNavigate()
@@ -55,7 +60,14 @@ export default function Dashboard() {
             <li key={g.id}>
               <Link to={`/galleries/${g.id}`}>
                 {g.coverPhotoId ? (
-                  <img className="cover" src={`/img/${g.coverPhotoId}/s`} alt="" loading="lazy" />
+                  <img
+                    className="cover"
+                    loading="lazy"
+                    sizes="auto, (min-width: 540px) 320px, 100vw"
+                    srcSet={coverSrcset(g.coverPhotoId)}
+                    src={`/img/${g.coverPhotoId}/s`}
+                    alt=""
+                  />
                 ) : (
                   <span className="cover cover-empty" />
                 )}

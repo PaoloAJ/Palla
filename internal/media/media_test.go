@@ -119,19 +119,60 @@ func TestHasAll(t *testing.T) {
 	if ok, err := st.HasAll(g, p); err != nil || ok {
 		t.Fatalf("empty: %v %v", ok, err)
 	}
-	for _, sz := range []Size{Small, Medium} {
+	for _, sz := range []Size{Small, Tile, Medium} {
 		if err := st.Write(g, p, sz, bytes.NewReader(jpegBytes)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if ok, err := st.HasAll(g, p); err != nil || ok {
-		t.Fatalf("s,m: %v %v", ok, err)
+		t.Fatalf("s,t,m: %v %v", ok, err)
 	}
 	if err := st.Write(g, p, Large, bytes.NewReader(jpegBytes)); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := st.HasAll(g, p); err != nil || !ok {
 		t.Fatalf("all: %v %v", ok, err)
+	}
+}
+
+// Photos uploaded before the tile copy existed get the medium one in its
+// place until a rebuild makes theirs. No other size is stood in for.
+func TestOpenTileFallsBackToMedium(t *testing.T) {
+	st := &Store{Dir: t.TempDir()}
+	g, p := uuid.New(), uuid.New()
+	if _, err := st.Open(g, p, Tile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("no copies: err = %v, want ErrNotExist", err)
+	}
+	medium := append(append([]byte{}, jpegBytes...), 'm')
+	if err := st.Write(g, p, Medium, bytes.NewReader(medium)); err != nil {
+		t.Fatal(err)
+	}
+	read := func() []byte {
+		t.Helper()
+		f, err := st.Open(g, p, Tile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		b, err := io.ReadAll(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if got := read(); !bytes.Equal(got, medium) {
+		t.Errorf("without a tile copy: got %q, want the medium one", got)
+	}
+	if err := st.Write(g, p, Tile, bytes.NewReader(jpegBytes)); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); !bytes.Equal(got, jpegBytes) {
+		t.Errorf("with a tile copy: got %q, want it", got)
+	}
+	for _, sz := range []Size{Small, Large} {
+		if _, err := st.Open(g, p, sz); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: err = %v, want ErrNotExist", sz, err)
+		}
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 
 	"palla/internal/db"
 	"palla/internal/gallery"
+	"palla/internal/media"
 )
 
 //go:embed templates/*.html
@@ -106,9 +107,10 @@ type tile struct {
 	ID       string
 	Index    int
 	Alt      string
-	Style    template.CSS // "--r:<ratio>", formatted here from two integers
-	Sizes    string       // the img's sizes as served
-	Grid     string       // data-sizes: the grid's sizes, which the script swaps back in
+	Style    template.CSS    // "--r:<ratio>", formatted here from two integers
+	Srcset   template.Srcset // built from an id and integers
+	Sizes    string          // the img's sizes as served
+	Grid     string          // data-sizes: the grid's sizes, which the script swaps back in
 	Width    int32
 	Height   int32
 	Eager    bool
@@ -214,6 +216,7 @@ func (p *Pages) open(data *page, view gallery.PublicView) {
 			Index:    i,
 			Alt:      "Photo " + strconv.Itoa(i+1) + " of " + strconv.Itoa(n),
 			Style:    template.CSS("--r:" + strconv.FormatFloat(ratio, 'f', 4, 64)),
+			Srcset:   gridSrcset(ph.ID.String(), int(ph.Width), int(ph.Height)),
 			Sizes:    servedSizes(ratio, i < eagerTiles, data.View),
 			Grid:     gridSizes(ratio),
 			Width:    ph.Width,
@@ -234,6 +237,27 @@ const eagerTiles = 8
 // this from data-sizes.
 func gridSizes(ratio float64) string {
 	return "(min-width: 640px) " + rowPx(ratio, 200) + ", " + rowPx(ratio, 120)
+}
+
+// gridSrcset offers a tile's copies at their real widths, like photoSrcset in
+// web/src/shared/photoSizes.ts: of copies that come out the same width, only
+// the largest is kept. A photo with no known shape is taken as a landscape.
+func gridSrcset(id string, w, h int) template.Srcset {
+	if w <= 0 || h <= 0 {
+		w, h = 6000, 4000
+	}
+	sizes := []media.Size{media.Small, media.Tile, media.Medium}
+	var parts []string
+	for i, size := range sizes {
+		width, _ := media.Fit(w, h, media.LongEdge(size))
+		if i+1 < len(sizes) {
+			if next, _ := media.Fit(w, h, media.LongEdge(sizes[i+1])); next == width {
+				continue
+			}
+		}
+		parts = append(parts, "/img/"+id+"/"+string(size)+" "+strconv.Itoa(width)+"w")
+	}
+	return template.Srcset(strings.Join(parts, ", "))
 }
 
 // viewCookie is the layout the visitor chose, "reel" or "grid"; anything else
