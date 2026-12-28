@@ -41,7 +41,8 @@ func New(d Deps) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
 	engine.Use(recoverJSON())
-	engine.Use(securityHeaders())
+	engine.Use(securityHeaders(d.PublicURL != nil && d.PublicURL.Scheme == "https"))
+	engine.Use(httpsOnly(d.PublicURL))
 	engine.Use(originCheck(d.PublicURL, isUnlock, d.refuseOrigin))
 	engine.HandleMethodNotAllowed = true
 

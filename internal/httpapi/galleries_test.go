@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -414,6 +415,32 @@ func TestErrorCodes(t *testing.T) {
 	e.expect(t, e.do(e.owner, "POST", "/api/galleries/"+g.ID+"/photos", []byte(registerBody)), http.StatusBadGateway, "google_unavailable")
 	if !strings.Contains(logs.String(), "Handler timeout") {
 		t.Errorf("an unexpected Drive error was not logged: %q", logs)
+	}
+}
+
+func TestServerFull(t *testing.T) {
+	e := newEnv(t)
+	logs := quietLogs(t)
+	g := e.createGallery(t)
+	photoID := e.register(t, g.ID)
+	e.store.MinFree = math.MaxUint64
+	e.expect(t, e.do(e.owner, "POST", "/api/galleries/"+g.ID+"/photos", []byte(registerBody)), http.StatusInsufficientStorage, "server_full")
+	e.expect(t, e.do(e.owner, "PUT", "/api/photos/"+photoID+"/sizes/s", jpegBody), http.StatusInsufficientStorage, "server_full")
+	if !strings.Contains(logs.String(), "disk almost full") {
+		t.Errorf("not logged for whoever runs the server: %q", logs)
+	}
+}
+
+func TestPatchPasswordBusy(t *testing.T) {
+	e := newEnv(t)
+	g := e.createGallery(t)
+	e.svc.PasswordSlots = make(chan struct{}, 1)
+	e.svc.PasswordSlots <- struct{}{}
+	e.svc.PasswordWait = time.Millisecond
+	rec := e.do(e.owner, "PATCH", "/api/galleries/"+g.ID, []byte(`{"password":"secret1"}`))
+	e.expect(t, rec, http.StatusTooManyRequests, "rate_limited")
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("no Retry-After")
 	}
 }
 

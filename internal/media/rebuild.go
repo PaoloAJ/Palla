@@ -99,17 +99,17 @@ func (r *Rebuilder) rebuild(ctx context.Context, p db.ListPhotosForRebuildRow) e
 	if err != nil {
 		return err
 	}
-	img, orientation, takenAt, err := Decode(body, p.Mime)
+	orig, err := Decode(body, p.Mime)
 	body.Close()
 	if err != nil {
 		return err
 	}
-	w, h := uprightSize(img, orientation) // within int32: Decode caps the pixel count
-	copies := Copies(img, orientation)
+	w, h := uprightSize(orig.Image, orig.Orientation) // within int32: Decode caps the pixel count
+	copies := Copies(orig.Image, orig.Orientation)
 	var buf bytes.Buffer
 	for _, size := range Sizes {
 		buf.Reset()
-		if err := EncodeJPEG(&buf, copies[size], size); err != nil {
+		if err := EncodeJPEG(&buf, copies[size], size, orig.Profile); err != nil {
 			return fmt.Errorf("encode %s: %w", size, err)
 		}
 		if err := r.Store.Write(p.GalleryID, p.ID, size, &buf); err != nil {
@@ -117,6 +117,6 @@ func (r *Rebuilder) rebuild(ctx context.Context, p db.ListPhotosForRebuildRow) e
 		}
 	}
 	return r.Q.UpdatePhotoShape(ctx, db.UpdatePhotoShapeParams{
-		ID: p.ID, Width: int32(w), Height: int32(h), TakenAt: takenAt,
+		ID: p.ID, Width: int32(w), Height: int32(h), TakenAt: orig.TakenAt,
 	})
 }

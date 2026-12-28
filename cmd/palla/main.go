@@ -73,6 +73,10 @@ func loadConfig() (config.Config, error) {
 	return config.Load(os.Getenv)
 }
 
+// minFreeDisk is how much of the disk uploads leave alone, for the database,
+// its backups and anything else on the server.
+const minFreeDisk = 2 << 30
+
 func serve() error {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -104,7 +108,7 @@ func serve() error {
 		Secure:      cfg.SecureCookies(),
 	}
 
-	store := &media.Store{Dir: cfg.MediaDir}
+	store := &media.Store{Dir: cfg.MediaDir, MinFree: minFreeDisk}
 	tokens := &google.Tokens{Q: q, Key: cfg.TokenKey, OAuth: signIn.OAuth}
 	galleries := &gallery.Service{
 		Q:        q,
@@ -112,7 +116,7 @@ func serve() error {
 		Drive:    drive,
 		Media:    store,
 		RootName: cfg.DriveRootName,
-		// At most four Argon2 password checks at once, process-wide.
+		// At most four Argon2 password hashes at once, process-wide.
 		PasswordSlots: make(chan struct{}, 4),
 	}
 	runner := &jobs.Runner{Q: q, Media: store, Galleries: galleries}

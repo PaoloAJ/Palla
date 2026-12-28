@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,6 +89,19 @@ func TestRegisterOpensSessionInGalleryFolder(t *testing.T) {
 	}
 	if p.Status != "uploading" || p.GalleryID != g.ID || p.Bytes != 1000 || p.DriveFileID != nil {
 		t.Errorf("photo = %+v", p)
+	}
+}
+
+// With the disk almost full nothing is sent to Drive and no row is made.
+func TestRegisterRefusesOnAFullDisk(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	g := newGallery(t, f)
+	f.svc.Media.MinFree = math.MaxUint64
+	if _, _, err := f.svc.RegisterPhoto(context.Background(), f.owner.ID, g.ID, validInput(), "https://palla.example"); !errors.Is(err, media.ErrNoSpace) {
+		t.Fatalf("err = %v, want ErrNoSpace", err)
+	}
+	if ss := sessions(f); len(ss) != 0 {
+		t.Errorf("upload sessions opened: %v", ss)
 	}
 }
 

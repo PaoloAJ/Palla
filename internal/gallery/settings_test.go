@@ -35,6 +35,36 @@ func mkPhoto(t *testing.T, f *fixture, galleryID uuid.UUID, ready bool) db.Photo
 
 func str(s string) gallery.Optional[string] { return gallery.Optional[string]{Set: true, Value: &s} }
 
+// Hashing a new password takes real memory, so it waits its turn like a check.
+func TestSettingPasswordTakesASlot(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	ctx := context.Background()
+	g := newGallery(t, f)
+	slots := make(chan struct{}, 1)
+	f.svc.PasswordSlots = slots
+	f.svc.PasswordWait = 20 * time.Millisecond
+
+	slots <- struct{}{}
+	if _, err := f.svc.UpdateSettings(ctx, f.owner.ID, g.ID, gallery.SettingsPatch{Password: str("secret1")}); !errors.Is(err, gallery.ErrBusy) {
+		t.Fatalf("every slot taken: err = %v, want ErrBusy", err)
+	}
+	// Settings that hash nothing don't wait.
+	off := false
+	if _, err := f.svc.UpdateSettings(ctx, f.owner.ID, g.ID, gallery.SettingsPatch{
+		Password: gallery.Optional[string]{Set: true}, Downloads: gallery.Optional[bool]{Set: true, Value: &off},
+	}); err != nil {
+		t.Fatalf("clearing the password: %v", err)
+	}
+	<-slots
+	got, err := f.svc.UpdateSettings(ctx, f.owner.ID, g.ID, gallery.SettingsPatch{Password: str("secret1")})
+	if err != nil || got.PasswordHash == nil {
+		t.Fatalf("slot free: %v, %v", got.PasswordHash, err)
+	}
+	if len(slots) != 0 {
+		t.Error("the slot was kept")
+	}
+}
+
 func TestUpdateSettingsPassword(t *testing.T) {
 	f := newFixture(t, "root-1", false)
 	ctx := context.Background()

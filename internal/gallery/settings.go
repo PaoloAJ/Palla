@@ -52,7 +52,8 @@ type SettingsPatch struct {
 }
 
 // UpdateSettings applies the patch to one of the owner's galleries. Fields the
-// patch leaves out are not written, so a concurrent change to them survives.
+// patch leaves out are not written, so a concurrent change to them survives. A
+// new password waits for one of PasswordSlots; ErrBusy means none freed up.
 func (s *Service) UpdateSettings(ctx context.Context, ownerID, galleryID uuid.UUID, p SettingsPatch) (db.Gallery, error) {
 	g, err := s.Q.GetGallery(ctx, db.GetGalleryParams{ID: galleryID, OwnerID: ownerID})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -69,7 +70,13 @@ func (s *Service) UpdateSettings(ctx context.Context, ownerID, galleryID uuid.UU
 			if n := utf8.RuneCountInString(*pw); n < minPasswordChars || n > maxPasswordChars {
 				return db.Gallery{}, fmt.Errorf("%w: password must be %d-%d characters", ErrInvalid, minPasswordChars, maxPasswordChars)
 			}
+			// Hashing costs as much memory as checking, so it takes a slot too.
+			release, err := s.passwordSlot(ctx)
+			if err != nil {
+				return db.Gallery{}, err
+			}
 			hash, err := secret.HashPassword(*pw)
+			release()
 			if err != nil {
 				return db.Gallery{}, err
 			}

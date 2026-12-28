@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"golang.org/x/oauth2"
 	"google.golang.org/api/drive/v3"
@@ -28,6 +29,20 @@ var (
 	ErrNotFound = errors.New("google: not found")
 )
 
+// httpClient makes every call to Google.
+var httpClient = newHTTPClient(30 * time.Second)
+
+// newHTTPClient returns a client that gives up on a server that stops
+// answering. It has no overall timeout, because streaming an original may
+// rightly take many minutes: only the wait for a response to start is bounded,
+// and a connection that has gone quiet is pinged and dropped if it is dead.
+func newHTTPClient(answer time.Duration) *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.ResponseHeaderTimeout = answer
+	t.HTTP2 = &http.HTTP2Config{SendPingTimeout: answer, PingTimeout: 15 * time.Second}
+	return &http.Client{Transport: t}
+}
+
 // Drive is a minimal Drive client acting on behalf of one access token per call.
 type Drive struct {
 	HTTP       *http.Client
@@ -38,7 +53,7 @@ type Drive struct {
 // NewDrive returns a client pointed at Google's production endpoints.
 func NewDrive() *Drive {
 	return &Drive{
-		HTTP:       http.DefaultClient,
+		HTTP:       httpClient,
 		APIBase:    "https://www.googleapis.com/drive/v3/",
 		UploadBase: "https://www.googleapis.com/upload/drive/v3/",
 	}

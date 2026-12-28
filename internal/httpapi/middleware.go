@@ -60,14 +60,42 @@ func abortJSON(c *gin.Context, status int, code string) {
 	c.AbortWithStatusJSON(status, gin.H{"error": code})
 }
 
-// securityHeaders sets the headers every response carries.
-func securityHeaders() gin.HandlerFunc {
+// securityHeaders sets the headers every response carries. https says whether
+// the site is served over https.
+func securityHeaders(https bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		h := c.Writer.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "same-origin")
+		if https {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		// Handlers with something worth caching replace this. Without it a
+		// CDN picks its own rules, and Cloudflare keeps even a 404 for a while,
+		// which would outlive the deploy that adds the missing file.
+		h.Set("Cache-Control", "no-store")
 		c.Next()
+	}
+}
+
+// httpsOnly sends page loads that reached the proxy over plain http to the same
+// path on publicURL. Over http a gallery would open but its password and
+// favorites wouldn't work: those writes come from the wrong origin. It does
+// nothing when the site itself is http, as in development.
+func httpsOnly(publicURL *url.URL) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		r := c.Request
+		if publicURL == nil || publicURL.Scheme != "https" ||
+			r.Method != http.MethodGet && r.Method != http.MethodHead ||
+			!strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "http") {
+			return
+		}
+		if _, loopback := remoteHost(r); !loopback {
+			return
+		}
+		c.Redirect(http.StatusPermanentRedirect, "https://"+publicURL.Host+r.URL.RequestURI())
+		c.Abort()
 	}
 }
 

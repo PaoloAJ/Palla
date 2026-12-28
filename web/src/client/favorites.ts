@@ -38,28 +38,46 @@ export function initFavorites(root: Document, fetchImpl: typeof fetch = (...a) =
     else dialog!.removeAttribute('open')
   }
 
-  // Optimistic: flip now, put it back if the server says no.
+  // What the server has for each heart, and the hearts with a request out.
+  const saved = new Map(hearts.map((h) => [h, pressed(h)]))
+  const sending = new Set<HTMLButtonElement>()
+
+  // Optimistic: flip now, put it back if the server says no. A heart has one
+  // request out at a time, so quick taps can't arrive in the wrong order; the
+  // next one goes out only if the heart still differs from what was saved.
   async function toggle(h: HTMLButtonElement) {
-    const on = !pressed(h)
-    setPressed(h, on)
+    setPressed(h, !pressed(h))
     refreshCount()
-    let status = 0
+    if (sending.has(h)) return
+    sending.add(h)
+    while (pressed(h) !== saved.get(h)) {
+      const on = pressed(h)
+      const status = await send(h, on)
+      if (status === 204) {
+        saved.set(h, on)
+        continue
+      }
+      setPressed(h, saved.get(h) === true)
+      refreshCount()
+      if (status === 401) {
+        visitor = false
+        pending = h
+        openDialog()
+      }
+    }
+    sending.delete(h)
+  }
+
+  // The response's status, or 0 when there was none (offline).
+  async function send(h: HTMLButtonElement, on: boolean): Promise<number> {
     try {
       const r = await fetchImpl(`${base}/favorites/${h.dataset.photo}`, {
         method: on ? 'PUT' : 'DELETE',
         credentials: 'same-origin',
       })
-      status = r.status
+      return r.status
     } catch {
-      // offline: treated as a failure below
-    }
-    if (status === 204) return
-    setPressed(h, !on)
-    refreshCount()
-    if (status === 401) {
-      visitor = false
-      pending = h
-      openDialog()
+      return 0
     }
   }
 
@@ -88,7 +106,11 @@ export function initFavorites(root: Document, fetchImpl: typeof fetch = (...a) =
     }
     const mine = new Set(body?.favorites ?? [])
     visitor = true
-    for (const h of hearts) setPressed(h, mine.has(h.dataset.photo as string))
+    for (const h of hearts) {
+      const on = mine.has(h.dataset.photo as string)
+      saved.set(h, on)
+      setPressed(h, on)
+    }
     refreshCount()
     const h = pending
     pending = null

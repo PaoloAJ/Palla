@@ -193,3 +193,49 @@ test('filter shows only favorites and toggles back', () => {
   expect(grid.dataset.filter).toBeUndefined()
   expect(filter().getAttribute('aria-pressed')).toBe('false')
 })
+
+// Two requests in flight could reach the server in either order, leaving it
+// with the opposite of what the page shows.
+test('quick taps on one heart are sent one at a time, ending on what is shown', async () => {
+  page(true)
+  const answer: Array<(r: Response) => void> = []
+  const fetchImpl = vi.fn((_url: string, _init?: RequestInit) => new Promise<Response>((r) => answer.push(r)))
+  initFavorites(document, fetchImpl as unknown as typeof fetch)
+  const methods = () => fetchImpl.mock.calls.map(([, init]) => init!.method)
+  const ok = () => new Response(null, { status: 204 })
+
+  heart('p1').click()
+  heart('p1').click()
+  expect(heart('p1').getAttribute('aria-pressed')).toBe('false')
+  expect(methods()).toEqual(['PUT'])
+  heart('p2').click() // another heart doesn't wait
+  expect(methods()).toEqual(['PUT', 'PUT'])
+  answer[1](ok())
+
+  answer[0](ok())
+  await flush()
+  expect(methods()).toEqual(['PUT', 'PUT', 'DELETE'])
+  answer[2](ok())
+  await flush()
+  expect(heart('p1').getAttribute('aria-pressed')).toBe('false')
+  expect(heart('p2').getAttribute('aria-pressed')).toBe('true')
+
+  // On, off and on again while the first is out: it already says "on".
+  for (let i = 0; i < 3; i++) heart('p3').click()
+  answer[3](ok())
+  await flush()
+  expect(methods()).toHaveLength(4)
+  expect(heart('p3').getAttribute('aria-pressed')).toBe('true')
+})
+
+test('a failure after quick taps shows what the server last saved', async () => {
+  page(true)
+  const fetchImpl = vi.fn().mockReturnValueOnce(res(204)).mockReturnValueOnce(res(500))
+  initFavorites(document, fetchImpl as unknown as typeof fetch)
+  heart('p1').click()
+  heart('p1').click()
+  await flush()
+  expect(fetchImpl).toHaveBeenCalledTimes(2)
+  expect(heart('p1').getAttribute('aria-pressed')).toBe('true')
+  expect(filter().textContent).toBe('1 favorite')
+})
