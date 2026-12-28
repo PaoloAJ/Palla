@@ -8,7 +8,7 @@ function page(visitor: boolean, pressed: string[] = []) {
     `<li><a href="/img/${id}/l" data-photo="${id}"></a>` +
     `<button type="button" class="heart" data-photo="${id}" aria-pressed="${pressed.includes(id)}" aria-label="Favorite photo ${n}" hidden></button></li>`
   document.body.innerHTML = `
-<header><button type="button" class="fav-filter" aria-pressed="false" hidden>Favorites (${pressed.length})</button></header>
+<header><button type="button" class="fav-filter" aria-pressed="false" hidden><span>${pressed.length}</span><span> favorites</span></button></header>
 <main data-slug="${SLUG}"${visitor ? ' data-visitor="true"' : ''}>
 <ul class="grid" id="photos">${li('p1', 1)}${li('p2', 2)}${li('p3', 3)}<li class="grid-end"></li></ul>
 </main>
@@ -64,7 +64,7 @@ test('first heart opens the email dialog, then saves the favorite', async () => 
   expect(put[0]).toBe(`/g/${SLUG}/favorites/p2`)
   expect(put[1]).toMatchObject({ method: 'PUT' })
   expect(heart('p2').getAttribute('aria-pressed')).toBe('true')
-  expect(filter().textContent).toBe('Favorites (1)')
+  expect(filter().textContent).toBe('1 favorite')
   expect(dialog().hasAttribute('open')).toBe(false)
 })
 
@@ -72,16 +72,16 @@ test('toggles off with DELETE and updates the count', async () => {
   page(true, ['p1', 'p2'])
   const fetchImpl = vi.fn(() => res(204))
   initFavorites(document, fetchImpl as unknown as typeof fetch)
-  expect(filter().textContent).toBe('Favorites (2)')
+  expect(filter().textContent).toBe('2 favorites')
   heart('p1').click()
   expect(heart('p1').getAttribute('aria-pressed')).toBe('false')
-  expect(filter().textContent).toBe('Favorites (1)')
+  expect(filter().textContent).toBe('1 favorite')
   await flush()
   expect(fetchImpl).toHaveBeenCalledWith(`/g/${SLUG}/favorites/p1`, expect.objectContaining({ method: 'DELETE' }))
   heart('p3').click()
   await flush()
   expect(fetchImpl).toHaveBeenLastCalledWith(`/g/${SLUG}/favorites/p3`, expect.objectContaining({ method: 'PUT' }))
-  expect(filter().textContent).toBe('Favorites (2)')
+  expect(filter().textContent).toBe('2 favorites')
 })
 
 test('reverts aria-pressed when the request fails', async () => {
@@ -92,13 +92,13 @@ test('reverts aria-pressed when the request fails', async () => {
   expect(heart('p2').getAttribute('aria-pressed')).toBe('true')
   await flush()
   expect(heart('p2').getAttribute('aria-pressed')).toBe('false')
-  expect(filter().textContent).toBe('Favorites (1)')
+  expect(filter().textContent).toBe('1 favorite')
 
   fetchImpl.mockImplementation(() => Promise.reject(new Error('offline')))
   heart('p1').click()
   await flush()
   expect(heart('p1').getAttribute('aria-pressed')).toBe('true')
-  expect(filter().textContent).toBe('Favorites (1)')
+  expect(filter().textContent).toBe('1 favorite')
 })
 
 test('a 401 visitor_required reopens the dialog and applies the heart after joining', async () => {
@@ -117,7 +117,7 @@ test('a 401 visitor_required reopens the dialog and applies the heart after join
   expect(heart('p2').getAttribute('aria-pressed')).toBe('true')
   // The server's list is adopted on join.
   expect(heart('p3').getAttribute('aria-pressed')).toBe('true')
-  expect(filter().textContent).toBe('Favorites (2)')
+  expect(filter().textContent).toBe('2 favorites')
 })
 
 test('shows the invalid email message on 400', async () => {

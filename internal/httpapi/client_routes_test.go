@@ -23,7 +23,7 @@ func TestClientGalleryRoutes(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/html; charset=utf-8" {
 		t.Fatalf("GET /g/slug: %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
-	for _, want := range []string{"<h1>Wedding</h1>", "/img/" + photo + "/s", "1 photo<"} {
+	for _, want := range []string{"<h1>Wedding</h1>", "/img/" + photo + "/s", "1 photo by "} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("GET /g/slug body missing %q\n%s", want, rec.Body)
 		}

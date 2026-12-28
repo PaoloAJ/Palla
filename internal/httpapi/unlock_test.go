@@ -89,7 +89,7 @@ func TestUnlockFlow(t *testing.T) {
 		t.Errorf("cookie flags = %+v", ck)
 	}
 
-	expectPage(t, e.do(ck, "GET", "/g/"+slug, nil), http.StatusOK, "<h1>Wedding</h1>", "/img/"+photo+"/s", "1 photo<")
+	expectPage(t, e.do(ck, "GET", "/g/"+slug, nil), http.StatusOK, "<h1>Wedding</h1>", "/img/"+photo+"/s", "1 photo by ")
 	e.expect(t, e.do(ck, "GET", img, nil), http.StatusOK, "")
 	e.expect(t, e.do(nil, "GET", img, nil), http.StatusNotFound, "not_found")
 

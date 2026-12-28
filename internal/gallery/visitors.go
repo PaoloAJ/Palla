@@ -128,9 +128,10 @@ func (s *Service) VisitorFavorites(ctx context.Context, visitorID uuid.UUID) ([]
 // VisitorPicks is one visitor's favorites, for the photographer. Photos
 // carries ID, Filename and Position only.
 type VisitorPicks struct {
-	Email  string
-	Since  time.Time
-	Photos []db.Photo
+	Email    string
+	Since    time.Time
+	LastPick time.Time
+	Photos   []db.Photo
 }
 
 // GalleryFavorites lists the favorites in one of the owner's galleries:
@@ -157,6 +158,9 @@ func (s *Service) GalleryFavorites(ctx context.Context, ownerID, galleryID uuid.
 			last = r.VisitorID
 		}
 		cur := &out[len(out)-1]
+		if r.PickedAt.After(cur.LastPick) {
+			cur.LastPick = r.PickedAt
+		}
 		cur.Photos = append(cur.Photos, db.Photo{ID: r.PhotoID, Filename: r.Filename, Position: r.Position})
 	}
 	return out, nil

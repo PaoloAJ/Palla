@@ -7,7 +7,9 @@ RETURNING *;
 SELECT g.*, (
     SELECT count(*) FROM photos p WHERE p.gallery_id = g.id AND p.status = 'ready'
 )::bigint AS photo_count,
-cv.id AS cover_id
+cv.id AS cover_id,
+picks.pickers,
+picks.last_pick_at
 FROM galleries g
 -- The cover is the chosen photo while it's ready, else the first ready photo
 -- in gallery order (the same rule as PublicGallery in internal/gallery). A
@@ -18,11 +20,25 @@ LEFT JOIN photos cv ON cv.id = (
     ORDER BY COALESCE(p.id = g.cover_photo_id, false) DESC, p.position, p.created_at, p.id
     LIMIT 1
 )
+CROSS JOIN LATERAL (
+    SELECT count(DISTINCT f.visitor_id)::bigint AS pickers, COALESCE(max(f.created_at), 'epoch')::timestamptz AS last_pick_at
+    FROM favorites f
+    JOIN photos p ON p.id = f.photo_id
+    WHERE p.gallery_id = g.id AND p.status = 'ready'
+) picks
 WHERE g.owner_id = $1
 ORDER BY g.created_at DESC, g.id;
 
 -- name: GetGallery :one
 SELECT * FROM galleries WHERE id = $1 AND owner_id = $2;
+
+-- name: GalleryPicks :one
+-- How many visitors have picked ready photos, and when the last pick was made
+-- (1970 when there are none).
+SELECT count(DISTINCT f.visitor_id)::bigint AS pickers, COALESCE(max(f.created_at), 'epoch')::timestamptz AS last_pick_at
+FROM favorites f
+JOIN photos p ON p.id = f.photo_id
+WHERE p.gallery_id = $1 AND p.status = 'ready';
 
 -- name: GetGalleryBySlug :one
 SELECT sqlc.embed(g), u.name AS owner_name

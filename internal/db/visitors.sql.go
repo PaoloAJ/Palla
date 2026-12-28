@@ -51,7 +51,7 @@ func (q *Queries) GetVisitor(ctx context.Context, arg GetVisitorParams) (Gallery
 
 const listGalleryFavorites = `-- name: ListGalleryFavorites :many
 SELECT v.id AS visitor_id, v.email, v.created_at AS visitor_created_at,
-       p.id AS photo_id, p.filename, p.position
+       p.id AS photo_id, p.filename, p.position, f.created_at AS picked_at
 FROM favorites f
 JOIN gallery_visitors v ON v.id = f.visitor_id
 JOIN photos p ON p.id = f.photo_id
@@ -66,6 +66,7 @@ type ListGalleryFavoritesRow struct {
 	PhotoID          uuid.UUID
 	Filename         string
 	Position         int32
+	PickedAt         time.Time
 }
 
 func (q *Queries) ListGalleryFavorites(ctx context.Context, galleryID uuid.UUID) ([]ListGalleryFavoritesRow, error) {
@@ -84,6 +85,7 @@ func (q *Queries) ListGalleryFavorites(ctx context.Context, galleryID uuid.UUID)
 			&i.PhotoID,
 			&i.Filename,
 			&i.Position,
+			&i.PickedAt,
 		); err != nil {
 			return nil, err
 		}

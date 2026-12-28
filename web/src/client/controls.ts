@@ -85,8 +85,9 @@ export function mountViewControl(container: HTMLElement, root: HTMLElement = doc
   )
 }
 
-// The favorites filter is already in #controls from the server, so the
-// controls are appended after it: Favorites, Grid/Reel, theme.
+// The server puts the favorites filter and Download all in #controls, and the
+// layout and theme choices are appended after them. A phone keeps only what
+// fits on one line up there, so the theme choice moves to the footer.
 // Locked, expired and not-found pages load this script without a #controls
 // slot; only the open gallery has one.
 export function mountControls(doc: Document = document): void {
@@ -95,4 +96,11 @@ export function mountControls(doc: Document = document): void {
   const root = doc.documentElement
   mountViewControl(container, root)
   mountThemeControl(container, root)
+  const theme = container.lastElementChild as HTMLElement
+  const footer = doc.getElementById('footer-controls')
+  const phone = doc.defaultView?.matchMedia?.('(max-width: 639px)')
+  if (!footer || !phone) return
+  const place = () => (phone.matches ? footer : container).append(theme)
+  place()
+  phone.addEventListener('change', place)
 }

@@ -76,6 +76,27 @@ func (q *Queries) GalleryExists(ctx context.Context, id uuid.UUID) (bool, error)
 	return exists, err
 }
 
+const galleryPicks = `-- name: GalleryPicks :one
+SELECT count(DISTINCT f.visitor_id)::bigint AS pickers, COALESCE(max(f.created_at), 'epoch')::timestamptz AS last_pick_at
+FROM favorites f
+JOIN photos p ON p.id = f.photo_id
+WHERE p.gallery_id = $1 AND p.status = 'ready'
+`
+
+type GalleryPicksRow struct {
+	Pickers    int64
+	LastPickAt time.Time
+}
+
+// How many visitors have picked ready photos, and when the last pick was made
+// (1970 when there are none).
+func (q *Queries) GalleryPicks(ctx context.Context, galleryID uuid.UUID) (GalleryPicksRow, error) {
+	row := q.db.QueryRow(ctx, galleryPicks, galleryID)
+	var i GalleryPicksRow
+	err := row.Scan(&i.Pickers, &i.LastPickAt)
+	return i, err
+}
+
 const getGallery = `-- name: GetGallery :one
 SELECT id, owner_id, slug, title, drive_folder_id, password_hash, downloads, expires_at, cover_photo_id, created_at FROM galleries WHERE id = $1 AND owner_id = $2
 `
@@ -138,7 +159,9 @@ const listGalleries = `-- name: ListGalleries :many
 SELECT g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at, (
     SELECT count(*) FROM photos p WHERE p.gallery_id = g.id AND p.status = 'ready'
 )::bigint AS photo_count,
-cv.id AS cover_id
+cv.id AS cover_id,
+picks.pickers,
+picks.last_pick_at
 FROM galleries g
 LEFT JOIN photos cv ON cv.id = (
     SELECT p.id FROM photos p
@@ -146,6 +169,12 @@ LEFT JOIN photos cv ON cv.id = (
     ORDER BY COALESCE(p.id = g.cover_photo_id, false) DESC, p.position, p.created_at, p.id
     LIMIT 1
 )
+CROSS JOIN LATERAL (
+    SELECT count(DISTINCT f.visitor_id)::bigint AS pickers, COALESCE(max(f.created_at), 'epoch')::timestamptz AS last_pick_at
+    FROM favorites f
+    JOIN photos p ON p.id = f.photo_id
+    WHERE p.gallery_id = g.id AND p.status = 'ready'
+) picks
 WHERE g.owner_id = $1
 ORDER BY g.created_at DESC, g.id
 `
@@ -163,6 +192,8 @@ type ListGalleriesRow struct {
 	CreatedAt     time.Time
 	PhotoCount    int64
 	CoverID       *uuid.UUID
+	Pickers       int64
+	LastPickAt    time.Time
 }
 
 // The cover is the chosen photo while it's ready, else the first ready photo
@@ -190,6 +221,8 @@ func (q *Queries) ListGalleries(ctx context.Context, ownerID uuid.UUID) ([]ListG
 			&i.CreatedAt,
 			&i.PhotoCount,
 			&i.CoverID,
+			&i.Pickers,
+			&i.LastPickAt,
 		); err != nil {
 			return nil, err
 		}

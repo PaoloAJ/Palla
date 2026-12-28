@@ -2,7 +2,12 @@
 @import '../styles/grid.css';
 
 body {
-  padding: 24px;
+  --edge: clamp(16px, 3.4vw, 48px);
+  padding: 24px var(--edge);
+}
+
+.grid {
+  --row: 300px;
 }
 
 .page-header {
@@ -26,6 +31,23 @@ body {
   overflow-wrap: anywhere;
 }
 
+.gallery-header {
+  align-items: flex-end;
+  gap: 12px 28px;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.gallery-header .heading {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.gallery-header h1 {
+  font-size: clamp(44px, 6vw, 88px);
+  line-height: 1;
+}
+
 .wordmark {
   display: inline-block;
   margin-bottom: 8px;
@@ -45,11 +67,19 @@ body {
   color: var(--ink-2);
 }
 
-#controls {
+#controls,
+#footer-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  align-items: center;
+  gap: 0 28px;
   color: var(--ink-2);
+}
+
+#controls button,
+#footer-controls button,
+.download-all {
+  min-height: 44px;
 }
 
 .notice {
@@ -112,9 +142,9 @@ body {
   color: var(--ink);
 }
 
-/* Sits at the right with the controls rather than mid-header. */
 .download-all {
-  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
   color: var(--plum);
   text-decoration: none;
 }
@@ -124,40 +154,76 @@ body {
 }
 
 .fav-filter {
+  display: inline-flex;
+  align-items: center;
   border: 0;
   border-radius: 0;
   background: none;
   padding: 0;
   font: inherit;
-  color: var(--ink-2);
+  color: var(--plum);
+  white-space: pre;
   cursor: pointer;
 }
 
+.fav-filter[hidden] {
+  display: none;
+}
+
+.fav-filter:hover,
 .fav-filter[aria-pressed='true'] {
-  color: var(--ink);
   text-decoration: underline;
+}
+
+/* One heart drawing, outlined or filled, in the color of the text around it. */
+.heart::before,
+.fav-filter::before,
+.viewer-heart::before {
+  content: '';
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  mask: var(--heart) center / contain no-repeat;
+  forced-color-adjust: none;
+}
+
+:root {
+  --heart: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M12 20.3 4.6 13a4.9 4.9 0 0 1 0-6.9 4.8 4.8 0 0 1 6.8 0l.6.7.6-.7a4.8 4.8 0 0 1 6.8 0 4.9 4.9 0 0 1 0 6.9Z'/%3E%3C/svg%3E");
+  --heart-full: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M12 20.3 4.6 13a4.9 4.9 0 0 1 0-6.9 4.8 4.8 0 0 1 6.8 0l.6.7.6-.7a4.8 4.8 0 0 1 6.8 0 4.9 4.9 0 0 1 0 6.9Z'/%3E%3C/svg%3E");
+}
+
+.heart[aria-pressed='true']::before,
+.viewer-heart[aria-pressed='true']::before,
+.fav-filter::before {
+  mask-image: var(--heart-full);
+}
+
+.fav-filter::before {
+  width: 18px;
+  height: 18px;
+  margin-right: 8px;
 }
 
 .grid > li {
   position: relative;
 }
 
-/* The heart sits beside the tile link, not inside it. A 44px target with a
-   glyph drawn from the pseudo-element. */
+/* The heart sits beside the tile link, not inside it, on a solid corner of the
+   page's own color, so it reads against any photo. */
 .heart {
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 44px;
-  height: 44px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
   border: 0;
   border-radius: 0;
-  background: none;
+  background: var(--ground);
   padding: 0;
-  font: inherit;
-  font-size: 1.5rem;
-  line-height: 1;
-  color: var(--ink-2);
+  color: var(--plum);
   cursor: pointer;
 }
 
@@ -165,20 +231,18 @@ body {
   display: none;
 }
 
-.heart::before {
-  content: '\2661';
-}
-
-.heart[aria-pressed='true'] {
-  color: var(--plum);
-}
-
-.heart[aria-pressed='true']::before {
-  content: '\2665';
+.heart:focus-visible {
+  outline-offset: -4px;
 }
 
 .grid[data-filter='favorites'] > li:not(.grid-end):not(:has(.heart[aria-pressed='true'])) {
   display: none;
+}
+
+.grid[data-filter='favorites']:not(:has(.heart[aria-pressed='true']))::before {
+  content: 'No favorites yet. Press the heart on a photo to add it.';
+  padding: 24px var(--inset, 0);
+  color: var(--ink-2);
 }
 
 .join {
@@ -235,6 +299,11 @@ body {
   text-decoration: underline;
 }
 
+/* A phone's footer; wider screens have all of it in the header. */
+.gallery-footer {
+  display: none;
+}
+
 .page-footer {
   margin-top: 24px;
   color: var(--ink-2);
@@ -259,7 +328,6 @@ body {
 :root[data-view='reel'] .grid {
   flex-direction: column;
   flex-wrap: nowrap;
-  gap: 0;
 }
 
 :root[data-view='reel'] .grid > li {
@@ -291,8 +359,8 @@ body {
   position: fixed;
   inset: 0;
   z-index: 10;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template: 'prev photo next' minmax(0, 1fr) 'bar bar bar' auto / clamp(44px, 7vw, 104px) minmax(0, 1fr) clamp(44px, 7vw, 104px);
   background: var(--ground);
   color: var(--ink-2);
   /* One-finger swipes are handled in script; pinching still zooms. */
@@ -321,9 +389,10 @@ body {
 }
 
 .viewer img {
-  flex: 1;
-  min-height: 0;
+  grid-area: photo;
   width: 100%;
+  height: 100%;
+  min-height: 0;
   object-fit: contain;
   /* The preview, placed exactly where the photo will be. */
   background: center / contain no-repeat;
@@ -339,59 +408,185 @@ body {
   }
 }
 
-.viewer-bar {
-  display: flex;
+.viewer button,
+.viewer-download {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  align-items: baseline;
-  gap: 4px;
-  padding: 0 12px;
-}
-
-.viewer-bar button {
+  min-height: 44px;
   border: 0;
   border-radius: 0;
   background: none;
-  padding: 12px;
+  padding: 0;
   font: inherit;
   color: var(--ink);
+  text-decoration: none;
   cursor: pointer;
 }
 
-.viewer-bar button:hover:enabled,
-.viewer-download:hover {
-  text-decoration: underline;
+.viewer-step::before {
+  content: '';
+  width: 16px;
+  height: 30px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 30' fill='none' stroke='%23000' stroke-width='1.5'%3E%3Cpath d='M15 1 1 15l14 14'/%3E%3C/svg%3E") center / contain no-repeat;
+  forced-color-adjust: none;
 }
 
-.viewer-download {
-  padding: 12px;
-  color: var(--ink);
-  text-decoration: none;
+.viewer-prev {
+  grid-area: prev;
 }
 
-.viewer-bar button:disabled {
+.viewer-next {
+  grid-area: next;
+}
+
+.viewer-next::before {
+  transform: scaleX(-1);
+}
+
+.viewer button:disabled {
   color: var(--ink-2);
-  opacity: 0.5;
+  opacity: 0.35;
   cursor: default;
+}
+
+.viewer-bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 72px;
+  padding: 0 clamp(16px, 3.4vw, 48px);
+}
+
+.viewer .viewer-heart {
+  grid-area: bar;
+  place-self: center;
+  gap: 10px;
+  /* Wide enough for either word, so pressing it moves nothing. */
+  min-width: 132px;
+  font-size: 1.125rem;
+  color: var(--plum);
+}
+
+.viewer-heart::before {
+  width: 24px;
+  height: 24px;
+}
+
+.viewer-actions {
+  display: flex;
+  gap: 24px;
+}
+
+.viewer-actions > :hover,
+.viewer-heart:hover {
+  text-decoration: underline;
 }
 
 @media (max-width: 639px) {
   body {
-    padding: 12px;
+    padding: 0 var(--edge) 16px;
   }
 
-  .page-header {
+  .page-header:not(.gallery-header) {
     margin-bottom: 12px;
+    padding-top: 16px;
   }
-}
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
+  .grid {
+    --row: 120px;
+    /* Photos run to the edges of the screen. */
+    margin-inline: calc(-1 * var(--edge));
+    --inset: var(--edge);
+  }
+
+  .heart {
+    width: 44px;
+    height: 44px;
+  }
+
+  :root[data-view='reel'] .heart {
+    width: 60px;
+    height: 60px;
+  }
+
+  :root[data-view='reel'] .heart::before {
+    width: 24px;
+    height: 24px;
+  }
+
+  /* One line: the title, the view choice and the count of favorites. The rest
+     is in the footer. */
+  .gallery-header {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 16px;
+    min-height: 64px;
+    margin-bottom: 0;
+    padding-block: 8px;
+  }
+
+  .gallery-header .heading {
+    flex: 1;
+  }
+
+  .gallery-header h1 {
+    font-size: 28px;
+  }
+
+  .gallery-header .meta,
+  #controls .download-all {
+    display: none;
+  }
+
+  #controls {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 16px;
+  }
+
+  .fav-filter {
+    order: 1;
+    min-width: 44px;
+    justify-content: flex-end;
+  }
+
+  .fav-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .gallery-footer {
+    display: block;
+    margin: 0;
+    padding-block: 24px 8px;
+    font-size: inherit;
+  }
+
+  #footer-controls {
+    justify-content: space-between;
+  }
+
+  /* The arrows sit beside the heart, in reach of a thumb, and leave the photo
+     the full width. */
+  .viewer {
+    grid-template: 'photo photo photo' minmax(0, 1fr) 'prev heart next' 60px 'bar bar bar' auto / 72px 1fr 72px;
+  }
+
+  .viewer-step::before {
+    height: 24px;
+  }
+
+  .viewer-bar {
+    min-height: 56px;
+  }
+
+  .viewer .viewer-heart {
+    grid-area: heart;
+  }
 }

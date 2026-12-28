@@ -125,6 +125,12 @@ func (s *Service) List(ctx context.Context, ownerID uuid.UUID) ([]db.ListGalleri
 	return s.Q.ListGalleries(ctx, ownerID)
 }
 
+// Picks counts the visitors with favorites in a gallery and says when the last
+// one was picked. The caller has already checked who owns the gallery.
+func (s *Service) Picks(ctx context.Context, galleryID uuid.UUID) (db.GalleryPicksRow, error) {
+	return s.Q.GalleryPicks(ctx, galleryID)
+}
+
 // Get returns one of the owner's galleries with its ready and missing photos.
 func (s *Service) Get(ctx context.Context, ownerID, galleryID uuid.UUID) (db.Gallery, []db.Photo, error) {
 	g, err := s.Q.GetGallery(ctx, db.GetGalleryParams{ID: galleryID, OwnerID: ownerID})

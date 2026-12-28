@@ -24,7 +24,7 @@ ORDER BY p.position, p.created_at, p.id;
 
 -- name: ListGalleryFavorites :many
 SELECT v.id AS visitor_id, v.email, v.created_at AS visitor_created_at,
-       p.id AS photo_id, p.filename, p.position
+       p.id AS photo_id, p.filename, p.position, f.created_at AS picked_at
 FROM favorites f
 JOIN gallery_visitors v ON v.id = f.visitor_id
 JOIN photos p ON p.id = f.photo_id
