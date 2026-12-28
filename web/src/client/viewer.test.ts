@@ -25,7 +25,7 @@ const dialog = () => document.querySelector('.viewer') as HTMLElement
 const counter = () => dialog().textContent
 const photo = () => dialog().querySelector('img') as HTMLImageElement
 const button = (label: string) =>
-  [...dialog().querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement
+  [...dialog().querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === label) as HTMLButtonElement
 const tile = (i: number) => document.querySelectorAll<HTMLAnchorElement>('a[data-photo]')[i]
 const key = (k: string, shiftKey = false) =>
   document.dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey, bubbles: true, cancelable: true }))
@@ -77,7 +77,7 @@ test('clicking a tile opens the viewer on that photo', () => {
   expect(dialog().hidden).toBe(false)
   expect(photo().getAttribute('srcset')).toBe('/img/bbb/m 1600w, /img/bbb/l 2560w')
   expect(photo().alt).toBe('Photo 2 of 3')
-  expect(counter()).toContain('2 / 3')
+  expect(counter()).toContain('2 of 3')
   expect(location.hash).toBe('#p=bbb')
   expect(history.length).toBe(before + 1)
   expect(history.state).toEqual({ viewer: true })
@@ -89,30 +89,30 @@ test('arrow keys move without wrapping and replace the history entry', () => {
   clickTile(1)
   const length = history.length
   key('ArrowRight')
-  expect(counter()).toContain('3 / 3')
+  expect(counter()).toContain('3 of 3')
   expect(location.hash).toBe('#p=ccc')
   expect(history.length).toBe(length)
-  expect(button('Next').disabled).toBe(true)
+  expect(button('Next photo').disabled).toBe(true)
   key('ArrowRight')
-  expect(counter()).toContain('3 / 3')
+  expect(counter()).toContain('3 of 3')
   key('ArrowLeft')
   key('ArrowLeft')
-  expect(counter()).toContain('1 / 3')
-  expect(button('Previous').disabled).toBe(true)
+  expect(counter()).toContain('1 of 3')
+  expect(button('Previous photo').disabled).toBe(true)
   key('ArrowLeft')
-  expect(counter()).toContain('1 / 3')
+  expect(counter()).toContain('1 of 3')
   expect(location.hash).toBe('#p=aaa')
 })
 
 test('buttons step through photos and focus leaves a button that becomes disabled', () => {
   create()
   clickTile(1)
-  button('Next').focus()
-  button('Next').click()
-  expect(counter()).toContain('3 / 3')
+  button('Next photo').focus()
+  button('Next photo').click()
+  expect(counter()).toContain('3 of 3')
   expect(document.activeElement).toBe(button('Close'))
-  button('Previous').click()
-  expect(counter()).toContain('2 / 3')
+  button('Previous photo').click()
+  expect(counter()).toContain('2 of 3')
 })
 
 test('Escape closes, returns focus to the current tile and goes back in history', () => {
@@ -139,16 +139,16 @@ test('Tab cycles within the enabled buttons', () => {
   create()
   clickTile(1)
   key('Tab')
-  expect(document.activeElement).toBe(button('Previous'))
+  expect(document.activeElement).toBe(button('Previous photo'))
   key('Tab')
-  expect(document.activeElement).toBe(button('Next'))
+  expect(document.activeElement).toBe(button('Next photo'))
   key('Tab')
   expect(document.activeElement).toBe(button('Close'))
   key('Tab', true)
-  expect(document.activeElement).toBe(button('Next'))
+  expect(document.activeElement).toBe(button('Next photo'))
   key('ArrowRight')
   key('Tab')
-  expect(document.activeElement).toBe(button('Previous'))
+  expect(document.activeElement).toBe(button('Previous photo'))
   key('Tab', true)
   expect(document.activeElement).toBe(button('Close'))
 })
@@ -181,7 +181,7 @@ test('a deep link opens its photo without pushing history', () => {
   const length = history.length
   create()
   expect(dialog().hidden).toBe(false)
-  expect(counter()).toContain('1 / 3')
+  expect(counter()).toContain('1 of 3')
   expect(history.length).toBe(length)
   key('Escape')
   expect(dialog().hidden).toBe(true)
@@ -219,13 +219,13 @@ test('swipes move between photos and a downward swipe closes', () => {
   clickTile(1)
   pointer('pointerdown', 300, 200)
   pointer('pointerup', 200, 210)
-  expect(counter()).toContain('3 / 3')
+  expect(counter()).toContain('3 of 3')
   pointer('pointerdown', 200, 200)
   pointer('pointerup', 300, 190)
-  expect(counter()).toContain('2 / 3')
+  expect(counter()).toContain('2 of 3')
   pointer('pointerdown', 200, 200)
   pointer('pointerup', 230, 240)
-  expect(counter()).toContain('2 / 3')
+  expect(counter()).toContain('2 of 3')
   expect(dialog().hidden).toBe(false)
   pointer('pointerdown', 200, 200)
   pointer('pointerup', 210, 300)
@@ -239,11 +239,11 @@ test('a second finger cannot swipe or close', () => {
   pointer('pointerdown', 400, 200, false)
   pointer('pointerup', 500, 210, false)
   pointer('pointerup', 200, 200)
-  expect(counter()).toContain('2 / 3')
+  expect(counter()).toContain('2 of 3')
   pointer('pointerdown', 300, 200)
   pointer('pointercancel', 300, 200)
   pointer('pointerup', 200, 200)
-  expect(counter()).toContain('2 / 3')
+  expect(counter()).toContain('2 of 3')
   pointer('pointerdown', 200, 200, false)
   pointer('pointerup', 210, 300, false)
   expect(dialog().hidden).toBe(false)
@@ -279,9 +279,9 @@ test('steps only through favorites while the filter is on', () => {
   grid.dataset.filter = 'favorites'
   expect(clickTile(0)).toBe(true)
   expect(photo().alt).toBe('Photo 1 of 3')
-  button('Next').click()
+  button('Next photo').click()
   expect(photo().alt).toBe('Photo 3 of 3')
-  expect(button('Next').disabled).toBe(true)
+  expect(button('Next photo').disabled).toBe(true)
   key('ArrowLeft')
   expect(photo().alt).toBe('Photo 1 of 3')
   // Un-hearting the open photo leaves it open but not steppable-to.
@@ -302,15 +302,15 @@ test('viewer counts only favorites while filtering', () => {
     li.insertAdjacentHTML('beforeend', `<button class="heart" aria-pressed="${i !== 1}"></button>`)
   })
   clickTile(0)
-  expect(counter()).toContain('1 / 3')
+  expect(counter()).toContain('1 of 3')
   grid.dataset.filter = 'favorites'
   button('Close').click()
   clickTile(0)
-  expect(counter()).toContain('1 / 2')
-  button('Next').click()
-  expect(counter()).toContain('2 / 2')
+  expect(counter()).toContain('1 of 2')
+  button('Next photo').click()
+  expect(counter()).toContain('2 of 2')
   key('ArrowLeft')
-  expect(counter()).toContain('1 / 2')
+  expect(counter()).toContain('1 of 2')
 })
 
 test('an open photo that is not a favorite counts among all photos while filtering', () => {
@@ -321,9 +321,9 @@ test('an open photo that is not a favorite counts among all photos while filteri
   })
   grid.dataset.filter = 'favorites'
   clickTile(0)
-  expect(counter()).toContain('1 / 3')
-  button('Next').click()
-  expect(counter()).toContain('1 / 2')
+  expect(counter()).toContain('1 of 3')
+  button('Next photo').click()
+  expect(counter()).toContain('1 of 2')
 })
 
 test('the counter follows favorites that change while the viewer is open', async () => {
@@ -334,12 +334,12 @@ test('the counter follows favorites that change while the viewer is open', async
   })
   grid.dataset.filter = 'favorites'
   clickTile(1)
-  expect(counter()).toContain('2 / 3')
+  expect(counter()).toContain('2 of 3')
   // As when the server refuses a heart and the page puts it back.
   document.querySelectorAll('.heart')[2].setAttribute('aria-pressed', 'false')
   await Promise.resolve()
-  expect(counter()).toContain('2 / 2')
-  expect(button('Next').disabled).toBe(true)
+  expect(counter()).toContain('2 of 2')
+  expect(button('Next photo').disabled).toBe(true)
 })
 
 test('the Download link follows the open photo when downloads are on', () => {
@@ -350,8 +350,8 @@ test('the Download link follows the open photo when downloads are on', () => {
   expect(link?.getAttribute('href')).toBe('/dl/photo/bbb')
   key('ArrowRight')
   expect(link?.getAttribute('href')).toBe('/dl/photo/ccc')
-  button('Previous').click()
-  button('Previous').click()
+  button('Previous photo').click()
+  button('Previous photo').click()
   expect(link?.getAttribute('href')).toBe('/dl/photo/aaa')
 })
 
@@ -360,7 +360,7 @@ test('Tab reaches the Download link', () => {
   clickTile(1)
   key('Tab')
   key('Tab')
-  expect(document.activeElement).toBe(button('Next'))
+  expect(document.activeElement).toBe(button('Next photo'))
   key('Tab')
   expect(document.activeElement).toBe(downloadLink())
   key('Tab')
@@ -389,7 +389,7 @@ test('a pinch-zoomed page does not swipe or close', () => {
     clickTile(1)
     pointer('pointerdown', 300, 200)
     pointer('pointerup', 200, 210)
-    expect(counter()).toContain('2 / 3')
+    expect(counter()).toContain('2 of 3')
     pointer('pointerdown', 200, 100)
     pointer('pointerup', 200, 300)
     expect(dialog().hidden).toBe(false)
@@ -467,10 +467,10 @@ test('arrow keys held with Cmd, Ctrl or Alt are left to the browser', () => {
   for (const mod of ['metaKey', 'ctrlKey', 'altKey']) {
     const e = new KeyboardEvent('keydown', { key: 'ArrowRight', [mod]: true, bubbles: true, cancelable: true })
     document.dispatchEvent(e)
-    expect(counter()).toContain('2 / 3')
+    expect(counter()).toContain('2 of 3')
   }
   key('ArrowRight')
-  expect(counter()).toContain('3 / 3')
+  expect(counter()).toContain('3 of 3')
 })
 
 test('Forward onto a photo link reopens the viewer on that photo', () => {
@@ -506,4 +506,62 @@ test('destroy removes the dialog and stops listening', () => {
   history.replaceState({ viewer: true }, '', '/g/abc#p=bbb')
   window.dispatchEvent(new PopStateEvent('popstate', { state: { viewer: true } }))
   expect(document.querySelector('.viewer')).toBeNull()
+})
+
+function addHearts(pressed: boolean[]) {
+  const pressTile = vi.fn()
+  document.querySelectorAll('li:not(.grid-end)').forEach((li, i) => {
+    li.insertAdjacentHTML('beforeend', `<button class="heart" aria-pressed="${pressed[i]}"></button>`)
+    const heart = li.querySelector('.heart') as HTMLButtonElement
+    heart.addEventListener('click', () => {
+      pressTile(i)
+      heart.setAttribute('aria-pressed', String(heart.getAttribute('aria-pressed') !== 'true'))
+    })
+  })
+  return pressTile
+}
+
+test('the heart presses the open photo’s own heart and shows its state', async () => {
+  const grid = makeGrid()
+  const pressTile = addHearts([false, true, false])
+  viewer = createViewer(grid, document.createElement('html'))
+  clickTile(1)
+  const heart = button('Favorite')
+  expect(heart.textContent).toBe('Favorited')
+  expect(heart.getAttribute('aria-pressed')).toBe('true')
+  key('ArrowRight')
+  expect(heart.textContent).toBe('Favorite')
+  heart.click()
+  await Promise.resolve()
+  expect(pressTile.mock.calls).toEqual([[2]])
+  expect(heart.textContent).toBe('Favorited')
+  expect(heart.getAttribute('aria-pressed')).toBe('true')
+})
+
+test('Tab reaches the heart after Next', () => {
+  const grid = makeGrid()
+  addHearts([false, false, false])
+  viewer = createViewer(grid, document.createElement('html'))
+  clickTile(1)
+  button('Next photo').focus()
+  key('Tab')
+  expect(document.activeElement).toBe(button('Favorite'))
+  key('Tab')
+  expect(document.activeElement).toBe(button('Close'))
+})
+
+test('no heart when the page has none', () => {
+  create()
+  clickTile(1)
+  expect(button('Favorite')).toBeUndefined()
+})
+
+test('leaves the keyboard to the email dialog while it is open', () => {
+  create()
+  clickTile(1)
+  document.body.insertAdjacentHTML('beforeend', '<dialog open></dialog>')
+  key('Escape')
+  key('ArrowRight')
+  expect(dialog().hidden).toBe(false)
+  expect(counter()).toContain('2 of 3')
 })

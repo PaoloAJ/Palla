@@ -1,4 +1,4 @@
-import type { Gallery, Me, Photo, SizeName, VisitorPicks } from './types'
+import type { Gallery, GalleryFavorites, Me, Photo, SizeName } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -103,9 +103,9 @@ async function newLink(id: string): Promise<Gallery> {
   return (await res.json()) as Gallery
 }
 
-async function galleryFavorites(id: string): Promise<VisitorPicks[]> {
+async function galleryFavorites(id: string): Promise<GalleryFavorites> {
   const res = await request(`/api/galleries/${id}/favorites`)
-  return ((await res.json()) as { visitors: VisitorPicks[] }).visitors
+  return (await res.json()) as GalleryFavorites
 }
 
 async function deleteGallery(id: string): Promise<void> {

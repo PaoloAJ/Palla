@@ -96,7 +96,7 @@ test('view control survives a browser that refuses cookies', () => {
 
 test('mountControls keeps the favorites filter first', () => {
   const doc = document.implementation.createHTMLDocument()
-  doc.body.innerHTML = '<div id="controls"><button type="button" class="fav-filter" hidden>Favorites (0)</button></div>'
+  doc.body.innerHTML = '<div id="controls"><button type="button" class="fav-filter" hidden><span>0</span><span> favorites</span></button></div>'
   mountControls(doc)
   const c = doc.getElementById('controls') as HTMLElement
   expect(c.children).toHaveLength(3)
@@ -117,6 +117,24 @@ test('mountControls fills #controls with both controls', () => {
   expect([...c.childNodes].every((n) => n.nodeType === Node.ELEMENT_NODE)).toBe(true)
   // Built by the page's own document, not the global one.
   expect(button(c, 'Reel').ownerDocument).toBe(doc)
+})
+
+test('a phone keeps the view choice in the header and moves the theme to the footer', () => {
+  const doc = document.implementation.createHTMLDocument()
+  doc.body.innerHTML = '<div id="controls"></div><div id="footer-controls"></div>'
+  const phone = Object.assign(new EventTarget(), { matches: true })
+  Object.defineProperty(doc, 'defaultView', { value: { matchMedia: () => phone, location } })
+  mountControls(doc)
+  const header = doc.getElementById('controls') as HTMLElement
+  const footer = doc.getElementById('footer-controls') as HTMLElement
+  expect(button(header, 'Reel')).toBeTruthy()
+  expect(button(header, 'Dark')).toBeFalsy()
+  expect(button(footer, 'Dark')).toBeTruthy()
+  // Turned sideways, there is room for it again.
+  phone.matches = false
+  phone.dispatchEvent(new Event('change'))
+  expect(button(header, 'Dark')).toBeTruthy()
+  expect(footer.children).toHaveLength(0)
 })
 
 test('mountControls does nothing on pages without #controls', () => {

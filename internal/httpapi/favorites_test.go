@@ -81,13 +81,13 @@ func TestFavoritesFlow(t *testing.T) {
 
 	expectPage(t, e.do(ck, "GET", "/g/"+slug, nil), http.StatusOK,
 		heartHTML(photos[0], 1, true), heartHTML(photos[1], 2, true),
-		`data-visitor="true"`, `>Favorites (2)</button>`)
+		`data-visitor="true"`, `<span>2</span><span class="fav-word"> favorites</span>`)
 
 	e.expect(t, e.do(ck, "DELETE", "/g/"+slug+"/favorites/"+photos[0], nil), http.StatusNoContent, "")
 	e.expect(t, e.do(ck, "DELETE", "/g/"+slug+"/favorites/"+photos[0], nil), http.StatusNoContent, "")
 	expectPage(t, e.do(ck, "GET", "/g/"+slug, nil), http.StatusOK,
 		heartHTML(photos[0], 1, false), heartHTML(photos[1], 2, true),
-		`data-visitor="true"`, `>Favorites (1)</button>`)
+		`data-visitor="true"`, `<span>1</span><span class="fav-word"> favorite</span>`)
 
 	// Joining again from another browser finds the same picks.
 	rec = e.join(t, nil, slug, "ana@example.com")
@@ -223,7 +223,7 @@ func TestOwnerFavoritesJSON(t *testing.T) {
 
 	rec := e.do(e.owner, "GET", path, nil)
 	e.expect(t, rec, http.StatusOK, "")
-	if rec.Body.String() != `{"visitors":[]}` {
+	if rec.Body.String() != `{"lastPickAt":null,"visitors":[]}` {
 		t.Errorf("empty body = %s", rec.Body)
 	}
 
@@ -244,9 +244,16 @@ func TestOwnerFavoritesJSON(t *testing.T) {
 		e.expect(t, e.do(f.c, "PUT", "/g/"+slug+"/favorites/"+f.p, nil), http.StatusNoContent, "")
 	}
 
+	if _, err := e.tx.Exec(ctx, "UPDATE favorites SET created_at=$1", at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.tx.Exec(ctx, "UPDATE favorites SET created_at=$1 WHERE photo_id=$2", at.Add(90*time.Minute), photos[0]); err != nil {
+		t.Fatal(err)
+	}
+
 	rec = e.do(e.owner, "GET", path, nil)
 	e.expect(t, rec, http.StatusOK, "")
-	want := `{"visitors":[` +
+	want := `{"lastPickAt":"2026-12-01T11:30:00Z","visitors":[` +
 		`{"email":"zed@example.com","since":"2026-12-01T10:00:00Z","photos":[{"id":"` + photos[0] + `","filename":"a.jpg"},{"id":"` + photos[1] + `","filename":"p.jpg"}]},` +
 		`{"email":"amy@example.com","since":"2026-12-01T11:00:00Z","photos":[{"id":"` + photos[1] + `","filename":"p.jpg"}]}]}`
 	if rec.Body.String() != want {
@@ -256,4 +263,52 @@ func TestOwnerFavoritesJSON(t *testing.T) {
 	e.expect(t, e.do(e.other, "GET", path, nil), http.StatusNotFound, "not_found")
 	e.expect(t, e.do(nil, "GET", path, nil), http.StatusUnauthorized, "unauthenticated")
 	e.expect(t, e.do(e.owner, "GET", "/api/galleries/not-a-uuid/favorites", nil), http.StatusBadRequest, "invalid_request")
+}
+
+// The photographer's list, the gallery itself and a saved setting all say how
+// many visitors have picks, counting ready photos only.
+func TestGalleryPickCount(t *testing.T) {
+	e := newEnv(t)
+	gid, slug, photos := e.openGallery(t)
+	type picks struct {
+		PickerCount int     `json:"pickerCount"`
+		LastPickAt  *string `json:"lastPickAt"`
+	}
+	check := func(want int) {
+		t.Helper()
+		var list struct {
+			Galleries []picks `json:"galleries"`
+		}
+		var one struct {
+			Gallery picks `json:"gallery"`
+		}
+		var patched picks
+		decode(t, e.do(e.owner, "GET", "/api/galleries", nil), &list)
+		decode(t, e.do(e.owner, "GET", "/api/galleries/"+gid, nil), &one)
+		decode(t, e.do(e.owner, "PATCH", "/api/galleries/"+gid, []byte(`{"downloads":true}`), "Content-Type", "application/json"), &patched)
+		var favs picks
+		decode(t, e.do(e.owner, "GET", "/api/galleries/"+gid+"/favorites", nil), &favs)
+		if want > 0 && (favs.LastPickAt == nil || list.Galleries[0].LastPickAt == nil || *favs.LastPickAt != *list.Galleries[0].LastPickAt) {
+			t.Errorf("favorites lastPickAt = %v, list has %v", favs.LastPickAt, list.Galleries[0].LastPickAt)
+		}
+		for where, got := range map[string]picks{"list": list.Galleries[0], "gallery": one.Gallery, "patch": patched} {
+			if got.PickerCount != want || (got.LastPickAt != nil) != (want > 0) {
+				t.Errorf("%s: pickerCount = %d, lastPickAt set = %v, want %d", where, got.PickerCount, got.LastPickAt != nil, want)
+			}
+		}
+	}
+
+	ana := e.joined(t, slug, gid, "ana@example.com")
+	check(0)
+	for _, p := range photos {
+		e.expect(t, e.do(ana, "PUT", "/g/"+slug+"/favorites/"+p, nil), http.StatusNoContent, "")
+	}
+	check(1)
+	marcus := e.joined(t, slug, gid, "marcus@example.com")
+	e.expect(t, e.do(marcus, "PUT", "/g/"+slug+"/favorites/"+photos[0], nil), http.StatusNoContent, "")
+	check(2)
+	if _, err := e.tx.Exec(context.Background(), "UPDATE photos SET status='missing' WHERE id=$1", photos[0]); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
 }

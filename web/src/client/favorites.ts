@@ -20,7 +20,11 @@ export function initFavorites(root: Document, fetchImpl: typeof fetch = (...a) =
   const pressed = (h: HTMLElement) => h.getAttribute('aria-pressed') === 'true'
   const setPressed = (h: HTMLElement, on: boolean) => h.setAttribute('aria-pressed', String(on))
   function refreshCount() {
-    if (filter) filter.textContent = `Favorites (${hearts.filter(pressed).length})`
+    if (!filter) return
+    const n = hearts.filter(pressed).length
+    const [count, word] = filter.children
+    count.textContent = String(n)
+    word.textContent = n === 1 ? ' favorite' : ' favorites'
   }
 
   function openDialog() {

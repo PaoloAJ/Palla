@@ -102,7 +102,7 @@ func TestFavoritesSurviveNewLink(t *testing.T) {
 	g := e.newLink(t, gid)
 	expectPage(t, e.do(ck, "GET", "/g/"+g.Slug, nil), http.StatusOK,
 		heartHTML(photos[0], 1, true), heartHTML(photos[1], 2, true),
-		`data-visitor="true"`, `>Favorites (2)</button>`)
+		`data-visitor="true"`, `<span>2</span><span class="fav-word"> favorites</span>`)
 	// The same cookie still hearts on the new link.
 	e.expect(t, e.do(ck, "DELETE", "/g/"+g.Slug+"/favorites/"+photos[0], nil), http.StatusNoContent, "")
 }

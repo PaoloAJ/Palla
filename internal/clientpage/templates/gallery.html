@@ -1,18 +1,15 @@
 {{define "content" -}}
-<header class="page-header">
+<header class="page-header gallery-header">
 <div class="heading">
 <h1>{{.Title}}</h1>
-<p class="meta">{{.Count}}</p>
+<p class="meta">{{template "credit" .}}</p>
 </div>
-{{- block "download" .}}{{if .Downloads}}
-<a class="download-all" href="/dl/gallery/{{.Slug}}.zip">Download all</a>
-{{- end}}{{end}}
-<div id="controls">{{block "favorites-count" .}}<button type="button" class="fav-filter" aria-pressed="false" hidden>Favorites ({{.FavoriteCount}})</button>{{end}}</div>
+<div id="controls"><button type="button" class="fav-filter" aria-pressed="false" hidden><span>{{.FavoriteCount}}</span><span class="fav-word"> {{if eq .FavoriteCount 1}}favorite{{else}}favorites{{end}}</span></button>{{template "download" .}}</div>
 </header>
 <main data-slug="{{.Slug}}"{{if .VisitorEmail}} data-visitor="true"{{end}}>
 <ul class="grid" id="photos"{{if .Downloads}} data-downloads="true"{{end}}>
 {{- range .Tiles}}
-<li style="{{.Style}}"><a href="/img/{{.ID}}/l" data-photo="{{.ID}}" data-index="{{.Index}}"><img src="/img/{{.ID}}/s" srcset="{{.Srcset}}" sizes="{{.Sizes}}" data-sizes="{{.Grid}}" width="{{.Width}}" height="{{.Height}}" alt="{{.Alt}}" decoding="async" loading="{{if .Eager}}eager{{else}}lazy{{end}}"{{if .Priority}} fetchpriority="high"{{end}}></a>{{block "heart" .}}<button type="button" class="heart" data-photo="{{.ID}}" aria-pressed="{{.Favorite}}" aria-label="Favorite photo {{.Number}}" hidden></button>{{end}}</li>
+<li style="{{.Style}}"><a href="/img/{{.ID}}/l" data-photo="{{.ID}}" data-index="{{.Index}}"><img src="/img/{{.ID}}/s" srcset="{{.Srcset}}" sizes="{{.Sizes}}" data-sizes="{{.Grid}}" width="{{.Width}}" height="{{.Height}}" alt="{{.Alt}}" decoding="async" loading="{{if .Eager}}eager{{else}}lazy{{end}}"{{if .Priority}} fetchpriority="high"{{end}}></a><button type="button" class="heart" data-photo="{{.ID}}" aria-pressed="{{.Favorite}}" aria-label="Favorite photo {{.Number}}" hidden></button></li>
 {{- end}}
 <li class="grid-end" aria-hidden="true"></li></ul>
 {{- if not .Tiles}}
@@ -29,7 +26,12 @@
 <div class="join-actions"><button type="submit">Save</button> <button type="button" class="join-cancel">Cancel</button></div>
 </form>
 </dialog>
-{{- with .Owner}}
-<footer class="page-footer">Photos by {{.}}</footer>
+<footer class="page-footer gallery-footer">
+<p class="meta">{{template "credit" .}}</p>
+<div id="footer-controls">{{template "download" .}}</div>
+</footer>
 {{- end}}
-{{- end}}
+
+{{define "credit"}}{{.Count}}{{with .Owner}} by {{.}}{{end}}{{end}}
+
+{{define "download"}}{{if .Downloads}}<a class="download-all" href="/dl/gallery/{{.Slug}}.zip">Download all</a>{{end}}{{end}}

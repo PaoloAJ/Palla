@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Home from './Home'
@@ -39,11 +39,11 @@ describe('Home', () => {
     expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
   })
 
-  it('shows the signed-in photographer', async () => {
+  it('shows the galleries when signed in', async () => {
     mockMe(200, { id: 'u1', email: 'photo@example.com', name: 'Photo' })
     renderAt('/galleries')
-    expect(await screen.findByText('Signed in as photo@example.com')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Galleries' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sign in with Google' })).toBeNull()
   })
 
   it.each([
@@ -74,21 +74,6 @@ describe('Home', () => {
     expect(screen.queryByRole('link', { name: 'Sign in with Google' })).not.toBeInTheDocument()
   })
 
-  it('signs out with a POST and shows the sign-in link again', async () => {
-    const fetchMock = vi.fn(async (url: string) =>
-      url === '/api/me'
-        ? new Response(JSON.stringify({ id: 'u1', email: 'photo@example.com', name: 'Photo' }), { status: 200 })
-        : url === '/api/galleries'
-          ? new Response(JSON.stringify({ galleries: [] }), { status: 200 })
-          : new Response(null, { status: 204 }),
-    )
-    vi.stubGlobal('fetch', fetchMock)
-    renderAt('/galleries')
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
-    expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({ method: 'POST' }))
-  })
-
   it('puts the theme control in the app header, signed out and signed in', async () => {
     mockMe(401, { error: 'unauthenticated' })
     const out = renderAt('/galleries')
@@ -98,25 +83,8 @@ describe('Home', () => {
 
     mockMe(200, { id: 'u1', email: 'photo@example.com', name: 'Photo' })
     renderAt('/galleries')
-    await screen.findByText('Signed in as photo@example.com')
+    await screen.findByRole('heading', { name: 'Galleries' })
     expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Dark' })).toBeInTheDocument()
-  })
-
-  it('stays signed in and says so when sign-out fails', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) =>
-        url === '/api/me'
-          ? new Response(JSON.stringify({ id: 'u1', email: 'photo@example.com', name: 'Photo' }), { status: 200 })
-          : url === '/api/galleries'
-            ? new Response(JSON.stringify({ galleries: [] }), { status: 200 })
-            : new Response(null, { status: 500 }),
-      ),
-    )
-    renderAt('/galleries')
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
-    expect(await screen.findByText("Couldn't sign out. Please try again.")).toBeInTheDocument()
-    expect(screen.getByText('Signed in as photo@example.com')).toBeInTheDocument()
   })
 
   it('links to the account page when signed in', async () => {
@@ -130,7 +98,7 @@ describe('Home', () => {
   it('links the wordmark to the landing page', async () => {
     mockMe(200, { id: 'u1', email: 'photo@example.com', name: 'Photo' })
     renderAt('/galleries')
-    await screen.findByText('Signed in as photo@example.com')
+    await screen.findByRole('heading', { name: 'Galleries' })
     expect(screen.getByRole('link', { name: 'Palla' })).toHaveAttribute('href', '/')
   })
 })

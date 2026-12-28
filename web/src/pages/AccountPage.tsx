@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, errorCode } from '../api/client'
+import AppHeader from '../components/AppHeader'
 import ErrorMessage from '../components/ErrorMessage'
-import PageHeader from '../components/PageHeader'
+import SettingsRow from '../components/SettingsRow'
 
 export default function AccountPage() {
   const navigate = useNavigate()
@@ -11,6 +12,7 @@ export default function AccountPage() {
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [signOutFailed, setSignOutFailed] = useState(false)
 
   useEffect(() => {
     api.me().then(
@@ -35,11 +37,23 @@ export default function AccountPage() {
     navigate('/galleries')
   }
 
+  async function signOut() {
+    setSignOutFailed(false)
+    try {
+      await api.logout()
+    } catch {
+      setSignOutFailed(true)
+      return
+    }
+    navigate('/galleries')
+  }
+
   return (
     <>
-      <PageHeader backTo="/galleries" backLabel="All galleries" />
+      <AppHeader />
       <main className="page settings">
-        <h1 className="gallery-title">Account</h1>
+        <h1 className="page-title">Account</h1>
+        {signOutFailed && <p role="alert">Couldn't sign out. Please try again.</p>}
         {loadFailed && <p role="alert">Couldn't load your account.</p>}
         {error && (
           <p>
@@ -47,19 +61,40 @@ export default function AccountPage() {
           </p>
         )}
         {email !== null && (
-          <section className="settings-section">
-            <p>{email}</p>
-            <p>Deleting your account removes your galleries from Palla. Your photos stay in your Google Drive.</p>
-            <div className="settings-row">
-              <label>
-                Type your email to confirm
-                <input type="text" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
-              </label>
-              <button type="button" className="text-button danger" disabled={!matches || busy} onClick={remove}>
-                Delete account
-              </button>
-            </div>
-          </section>
+          <>
+            <SettingsRow
+              label="Signed in as"
+              value={email}
+              action={
+                <button type="button" className="text-button" onClick={() => void signOut()}>
+                  Sign out
+                </button>
+              }
+            />
+            <SettingsRow
+              label="Privacy"
+              value="What Palla keeps, and why"
+              action={
+                <a className="text-link" href="/privacy">
+                  Privacy policy
+                </a>
+              }
+            />
+            <SettingsRow
+              label="Delete your account"
+              value="Deleting your account removes your galleries from Palla. Your photos stay in your Google Drive."
+            >
+              <div className="settings-form">
+                <label>
+                  Type your email to confirm
+                  <input type="text" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+                </label>
+                <button type="button" className="text-button danger" disabled={!matches || busy} onClick={remove}>
+                  Delete account
+                </button>
+              </div>
+            </SettingsRow>
+          </>
         )}
       </main>
     </>

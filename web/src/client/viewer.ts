@@ -7,10 +7,10 @@ import { photoSrcset } from '../shared/photoSizes'
 // decoding would throw on a malformed link.
 const hashId = (): string | null => (location.hash.startsWith('#p=') ? location.hash.slice(3) : null)
 
-function textButton(label: string, onClick: () => void): HTMLButtonElement {
+function button(className: string, onClick: () => void): HTMLButtonElement {
   const b = document.createElement('button')
   b.type = 'button'
-  b.textContent = label
+  b.className = className
   b.addEventListener('click', onClick)
   return b
 }
@@ -36,9 +36,19 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   let img = document.createElement('img')
   img.sizes = '100vw'
   const count = document.createElement('span')
-  const prevButton = textButton('Previous', prev)
-  const nextButton = textButton('Next', next)
-  const closeButton = textButton('Close', close)
+  count.className = 'viewer-count'
+  const prevButton = button('viewer-step viewer-prev', prev)
+  prevButton.setAttribute('aria-label', 'Previous photo')
+  const nextButton = button('viewer-step viewer-next', next)
+  nextButton.setAttribute('aria-label', 'Next photo')
+  const closeButton = button('', close)
+  closeButton.textContent = 'Close'
+  // Presses the tile's own heart, so favorites.ts saves it, asks for an email
+  // when it has to and puts it back if the server refuses.
+  const tileHeart = (i: number) => links[i].closest('li')?.querySelector<HTMLButtonElement>('.heart') ?? null
+  const isFavorite = (i: number) => tileHeart(i)?.getAttribute('aria-pressed') === 'true'
+  const heartButton = grid.querySelector('.heart') ? button('viewer-heart', () => tileHeart(current)?.click()) : null
+  heartButton?.setAttribute('aria-label', 'Favorite')
   // The server marks the grid when the visitor may download originals.
   let download: HTMLAnchorElement | null = null
   if (grid.dataset.downloads === 'true') {
@@ -48,15 +58,17 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   }
   const bar = document.createElement('div')
   bar.className = 'viewer-bar'
-  bar.append(count, prevButton, nextButton, ...(download ? [download] : []), closeButton)
-  el.append(img, bar)
+  const actions = document.createElement('div')
+  actions.className = 'viewer-actions'
+  actions.append(...(download ? [download] : []), closeButton)
+  bar.append(count, actions)
+  el.append(prevButton, img, nextButton, ...(heartButton ? [heartButton] : []), bar)
   document.body.append(el)
 
   // With the favorites filter on, hidden tiles are skipped. The open photo may
   // itself have been un-hearted; it stays, only stepping avoids hidden tiles.
   const filtered = () => grid.dataset.filter === 'favorites'
-  const visible = (i: number) =>
-    !filtered() || links[i].closest('li')?.querySelector('.heart')?.getAttribute('aria-pressed') === 'true'
+  const visible = (i: number) => !filtered() || isFavorite(i)
   function neighbor(i: number, by: number): number {
     for (let n = i + by; n >= 0 && n < links.length; n += by) if (visible(n)) return n
     return -1
@@ -66,7 +78,7 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   // (just un-hearted, or opened from a link) has no place among them, so it
   // counts among all photos.
   function position(i: number): string {
-    if (!filtered() || !visible(i)) return `${i + 1} / ${links.length}`
+    if (!filtered() || !visible(i)) return `${i + 1} of ${links.length}`
     let at = 0
     let total = 0
     for (let n = 0; n < links.length; n++) {
@@ -74,18 +86,23 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
       total++
       if (n <= i) at++
     }
-    return `${at} / ${total}`
+    return `${at} of ${total}`
   }
 
   function refreshBar() {
     count.textContent = position(current)
     prevButton.disabled = neighbor(current, -1) === -1
     nextButton.disabled = neighbor(current, 1) === -1
+    if (heartButton) {
+      const on = isFavorite(current)
+      heartButton.setAttribute('aria-pressed', String(on))
+      heartButton.textContent = on ? 'Favorited' : 'Favorite'
+    }
     if (document.activeElement instanceof HTMLButtonElement && document.activeElement.disabled) closeButton.focus()
   }
 
-  // Hearts can change under an open viewer: a refused one is put back when the
-  // server answers.
+  // Hearts change under an open viewer: one pressed here, or a refused one put
+  // back when the server answers.
   const hearts = new MutationObserver(() => {
     if (!el.hidden) refreshBar()
   })
@@ -180,6 +197,8 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
   }
 
   function onKey(e: KeyboardEvent) {
+    // The email dialog is on top and has the keyboard.
+    if (document.querySelector('dialog[open]')) return
     // Cmd, Ctrl or Alt with an arrow is a browser or system shortcut.
     if (e.metaKey || e.ctrlKey || e.altKey) {
       if (e.key !== 'Escape' && e.key !== 'Tab') return
@@ -189,7 +208,7 @@ export function createViewer(grid: HTMLElement, root: HTMLElement = document.doc
     else if (e.key === 'Escape') close()
     else if (e.key === 'Tab') {
       e.preventDefault()
-      const stops = ([prevButton, nextButton, download, closeButton] as (HTMLElement | null)[]).filter(
+      const stops = ([prevButton, nextButton, heartButton, download, closeButton] as (HTMLElement | null)[]).filter(
         (b): b is HTMLElement => b !== null && !(b instanceof HTMLButtonElement && b.disabled),
       )
       const at = stops.indexOf(document.activeElement as HTMLElement)

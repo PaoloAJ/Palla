@@ -175,10 +175,10 @@ func TestOpenGallery(t *testing.T) {
 		"<title>Wedding</title>",
 		"<h1>Wedding</h1>",
 		"10 photos",
-		`<div id="controls"><button type="button" class="fav-filter" aria-pressed="false" hidden>Favorites (0)</button></div>`,
+		`<div id="controls"><button type="button" class="fav-filter" aria-pressed="false" hidden><span>0</span><span class="fav-word"> favorites</span></button></div>`,
 		`<ul class="grid" id="photos">`,
 		`<li class="grid-end" aria-hidden="true"></li></ul>`,
-		"Photos by Ana Reyes",
+		`<p class="meta">10 photos by Ana Reyes</p>`,
 		`<meta property="og:title" content="Wedding">`,
 		`<meta property="og:type" content="website">`,
 		`<meta property="og:image" content="https://palla.example/img/00000000-0000-0000-0000-000000000001/m">`,
@@ -189,7 +189,7 @@ func TestOpenGallery(t *testing.T) {
 	id1 := "00000000-0000-0000-0000-000000000001"
 	first := `<li style="--r:1.5000"><a href="/img/` + id1 + `/l" data-photo="` + id1 + `" data-index="0">` +
 		`<img src="/img/` + id1 + `/s" srcset="/img/` + id1 + `/s 400w, /img/` + id1 + `/t 800w, /img/` + id1 + `/m 1600w" ` +
-		`sizes="(min-width: 640px) 300px, 100vw" data-sizes="(min-width: 640px) 300px, 180px" width="3000" height="2000" alt="Photo 1 of 10" decoding="async" ` +
+		`sizes="(min-width: 640px) 450px, 100vw" data-sizes="(min-width: 640px) 450px, 180px" width="3000" height="2000" alt="Photo 1 of 10" decoding="async" ` +
 		`loading="eager" fetchpriority="high"></a>` +
 		`<button type="button" class="heart" data-photo="` + id1 + `" aria-pressed="false" aria-label="Favorite photo 1" hidden></button></li>`
 	mustContain(t, body, first)
@@ -213,11 +213,11 @@ func TestOpenGallery(t *testing.T) {
 		if got := strings.Contains(tile, `fetchpriority="high"`); got != (n <= 2) {
 			t.Errorf("tile %d fetchpriority = %v", n, got)
 		}
-		wantLoading, wantSizes := `loading="eager"`, `sizes="(min-width: 640px) 300px, 100vw"`
+		wantLoading, wantSizes := `loading="eager"`, `sizes="(min-width: 640px) 450px, 100vw"`
 		if n > 8 {
-			wantLoading, wantSizes = `loading="lazy"`, `sizes="(min-width: 640px) 300px, 180px"`
+			wantLoading, wantSizes = `loading="lazy"`, `sizes="(min-width: 640px) 450px, 180px"`
 		}
-		if !strings.Contains(tile, wantSizes+` data-sizes="(min-width: 640px) 300px, 180px"`) {
+		if !strings.Contains(tile, wantSizes+` data-sizes="(min-width: 640px) 450px, 180px"`) {
 			t.Errorf("tile %d: want %s in %s", n, wantSizes, tile)
 		}
 		if !strings.Contains(tile, wantLoading) {
@@ -238,14 +238,14 @@ func TestOnePhotoAndNoOwner(t *testing.T) {
 	v.OwnerName = ""
 	_, body := get(t, &fakeGalleries{view: v})
 	mustContain(t, body, "1 photo<")
-	mustNotContain(t, body, "1 photos", "Photos by")
+	mustNotContain(t, body, "1 photos", " by ")
 }
 
 func TestExtremeRatios(t *testing.T) {
 	_, body := get(t, &fakeGalleries{view: openView("Wide", photo(1, 6000, 600), photo(2, 600, 6000))})
 	mustContain(t, body,
-		`<li style="--r:10.0000">`, `sizes="(min-width: 640px) 2000px, 100vw" data-sizes="(min-width: 640px) 2000px, 1200px"`,
-		`<li style="--r:0.1000">`, `sizes="(min-width: 640px) 20px, 100vw" data-sizes="(min-width: 640px) 20px, 12px"`,
+		`<li style="--r:10.0000">`, `sizes="(min-width: 640px) 3000px, 100vw" data-sizes="(min-width: 640px) 3000px, 1200px"`,
+		`<li style="--r:0.1000">`, `sizes="(min-width: 640px) 30px, 100vw" data-sizes="(min-width: 640px) 30px, 12px"`,
 	)
 }
 
@@ -461,7 +461,7 @@ func TestGalleryVisitorFavorites(t *testing.T) {
 	body := rec.Body.String()
 	mustContain(t, body, heart(1, true), heart(2, false), heart(3, true),
 		`<main data-slug="abcdefghjkmn" data-visitor="true">`,
-		`<div id="controls"><button type="button" class="fav-filter" aria-pressed="false" hidden>Favorites (2)</button></div>`,
+		`<div id="controls"><button type="button" class="fav-filter" aria-pressed="false" hidden><span>2</span><span class="fav-word"> favorites</span></button></div>`,
 		`<dialog class="join" aria-labelledby="join-title" aria-describedby="join-note">`,
 		`<h2 id="join-title" class="visually-hidden">Save favorites</h2>`,
 		`<p id="join-note">Enter your email to save favorites.`, `Your email`,
@@ -511,7 +511,7 @@ func TestGalleryNoVisitor(t *testing.T) {
 	}
 	v := Viewer{VisitorID: func(uuid.UUID) (uuid.UUID, bool) { return uuid.Nil, false }}
 	body := serveAs(t, f, v).Body.String()
-	mustContain(t, body, `aria-pressed="false" aria-label="Favorite photo 1" hidden></button>`, "1 photo</p>")
+	mustContain(t, body, `aria-pressed="false" aria-label="Favorite photo 1" hidden></button>`, "1 photo by Ana Reyes</p>")
 	mustNotContain(t, body, `data-visitor`, `aria-pressed="true"`)
 }
 
@@ -579,8 +579,8 @@ func TestEagerSizesFollowViewCookie(t *testing.T) {
 		newPages(t, f, built).Gallery(rec, req, "abcdefghjkmn", Viewer{})
 		return rec.Body.String()
 	}
-	const grid = `(min-width: 640px) 300px, 180px`
-	const today = `(min-width: 640px) 300px, 100vw`
+	const grid = `(min-width: 640px) 450px, 180px`
+	const today = `(min-width: 640px) 450px, 100vw`
 	sizesOf := func(body string) []string {
 		var out []string
 		for _, part := range strings.Split(body, "<img ")[1:] {

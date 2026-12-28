@@ -273,11 +273,17 @@ func (p *Pages) open(data *page, view gallery.PublicView) {
 // eagerTiles is how many tiles load without waiting to scroll into view.
 const eagerTiles = 8
 
-// gridSizes is the image width a grid tile shows at: rows are 200px tall from
-// 640px up and 120px below. The reel swaps in 100vw from script and restores
-// this from data-sizes.
+// The grid's row heights from 640px up and below it, as set by gallery.css and
+// grid.css.
+const (
+	wideRow  = 300
+	phoneRow = 120
+)
+
+// gridSizes is the image width a grid tile shows at. The reel swaps in 100vw
+// from script and restores this from data-sizes.
 func gridSizes(ratio float64) string {
-	return "(min-width: 640px) " + rowPx(ratio, 200) + ", " + rowPx(ratio, 120)
+	return "(min-width: 640px) " + rowPx(ratio, wideRow) + ", " + rowPx(ratio, phoneRow)
 }
 
 // gridSrcset offers a tile's copies at their real widths, like photoSrcset in
@@ -325,7 +331,7 @@ func servedSizes(ratio float64, eager bool, view string) string {
 	if view == "reel" {
 		return "100vw"
 	}
-	return "(min-width: 640px) " + rowPx(ratio, 200) + ", 100vw"
+	return "(min-width: 640px) " + rowPx(ratio, wideRow) + ", 100vw"
 }
 
 func rowPx(ratio, row float64) string { return strconv.Itoa(int(math.Round(ratio*row))) + "px" }

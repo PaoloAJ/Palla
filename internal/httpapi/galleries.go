@@ -31,6 +31,10 @@ type galleryJSON struct {
 	HasPassword  bool       `json:"hasPassword"`
 	Downloads    bool       `json:"downloads"`
 	ExpiresAt    *time.Time `json:"expiresAt"`
+	// PickerCount is how many visitors have favorites in the gallery, and
+	// LastPickAt when the latest was picked; null when there are none.
+	PickerCount int64      `json:"pickerCount"`
+	LastPickAt  *time.Time `json:"lastPickAt"`
 }
 
 type photoJSON struct {
@@ -43,9 +47,13 @@ type photoJSON struct {
 	Status   string     `json:"status"`
 }
 
-func toGallery(g db.Gallery, photoCount int64, cover *uuid.UUID) galleryJSON {
+func toGallery(g db.Gallery, photoCount int64, cover *uuid.UUID, picks db.GalleryPicksRow) galleryJSON {
 	out := galleryJSON{ID: g.ID.String(), Slug: g.Slug, Title: g.Title, CreatedAt: g.CreatedAt, PhotoCount: photoCount,
-		HasPassword: g.PasswordHash != nil, Downloads: g.Downloads}
+		HasPassword: g.PasswordHash != nil, Downloads: g.Downloads, PickerCount: picks.Pickers}
+	if picks.Pickers > 0 {
+		t := picks.LastPickAt.UTC()
+		out.LastPickAt = &t
+	}
 	if g.ExpiresAt != nil {
 		t := g.ExpiresAt.UTC()
 		out.ExpiresAt = &t
@@ -117,7 +125,7 @@ func (d Deps) listGalleries(c *gin.Context) {
 	for _, r := range rows {
 		g := db.Gallery{ID: r.ID, Slug: r.Slug, Title: r.Title, CreatedAt: r.CreatedAt,
 			PasswordHash: r.PasswordHash, Downloads: r.Downloads, ExpiresAt: r.ExpiresAt}
-		out = append(out, toGallery(g, r.PhotoCount, r.CoverID))
+		out = append(out, toGallery(g, r.PhotoCount, r.CoverID, db.GalleryPicksRow{Pickers: r.Pickers, LastPickAt: r.LastPickAt}))
 	}
 	c.JSON(http.StatusOK, gin.H{"galleries": out})
 }
@@ -134,7 +142,7 @@ func (d Deps) createGallery(c *gin.Context) {
 		driveError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, toGallery(g, 0, nil))
+	c.JSON(http.StatusCreated, toGallery(g, 0, nil, db.GalleryPicksRow{}))
 }
 
 func (d Deps) getGallery(c *gin.Context) {
@@ -147,6 +155,11 @@ func (d Deps) getGallery(c *gin.Context) {
 		localError(c, err)
 		return
 	}
+	picks, err := d.Galleries.Picks(c.Request.Context(), g.ID)
+	if err != nil {
+		localError(c, err)
+		return
+	}
 	out := make([]photoJSON, 0, len(photos))
 	var ready int64
 	for _, p := range photos {
@@ -155,7 +168,7 @@ func (d Deps) getGallery(c *gin.Context) {
 			ready++
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"gallery": toGallery(g, ready, g.CoverPhotoID), "photos": out})
+	c.JSON(http.StatusOK, gin.H{"gallery": toGallery(g, ready, g.CoverPhotoID, picks), "photos": out})
 }
 
 // patchGallery updates the settings the body names; a key left out is kept and
@@ -184,13 +197,18 @@ func (d Deps) respondGallery(c *gin.Context, g db.Gallery) {
 		localError(c, err)
 		return
 	}
+	picks, err := d.Galleries.Picks(c.Request.Context(), g.ID)
+	if err != nil {
+		localError(c, err)
+		return
+	}
 	var ready int64
 	for _, p := range photos {
 		if p.Status == "ready" {
 			ready++
 		}
 	}
-	c.JSON(http.StatusOK, toGallery(g, ready, g.CoverPhotoID))
+	c.JSON(http.StatusOK, toGallery(g, ready, g.CoverPhotoID, picks))
 }
 
 // newGalleryLink serves POST /api/galleries/:id/link: it gives the gallery a
@@ -232,14 +250,20 @@ func (d Deps) galleryFavorites(c *gin.Context) {
 		return
 	}
 	out := make([]visitorPicksJSON, 0, len(picks))
+	// The same moment as the gallery's own lastPickAt, so the dashboard can
+	// tell picks made since this answer from the ones in it.
+	var last *time.Time
 	for _, v := range picks {
 		photos := make([]favoritePhotoJSON, 0, len(v.Photos))
 		for _, p := range v.Photos {
 			photos = append(photos, favoritePhotoJSON{ID: p.ID.String(), Filename: p.Filename})
 		}
+		if t := v.LastPick.UTC(); last == nil || t.After(*last) {
+			last = &t
+		}
 		out = append(out, visitorPicksJSON{Email: v.Email, Since: v.Since.UTC(), Photos: photos})
 	}
-	c.JSON(http.StatusOK, gin.H{"visitors": out})
+	c.JSON(http.StatusOK, gin.H{"visitors": out, "lastPickAt": last})
 }
 
 func (d Deps) registerPhoto(c *gin.Context) {
