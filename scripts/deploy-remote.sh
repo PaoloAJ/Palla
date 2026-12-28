@@ -2,6 +2,32 @@
 # The server half of a deploy. scripts/deploy.sh copies it next to the new
 # binary and runs it there with sudo; don't run it by hand.
 set -u
+
+# The port palla listens on, from LISTEN_ADDR in its env file as systemd reads
+# it: the last assignment wins and quotes are optional.
+listen_port() {
+  local addr
+  addr=$(sed -n 's/^[[:space:]]*LISTEN_ADDR=//p' "$1" 2>/dev/null | tail -n 1 | tr -d "\"' \t\r")
+  addr=${addr:-127.0.0.1:8080}
+  echo "${addr##*:}"
+}
+
+# Palla itself has to hold the port: on a shared server another site there
+# could answer /healthz just as well.
+healthy() {
+  case "$(ss -tlnpH "sport = :$1" 2>/dev/null)" in
+    *'"palla"'*) curl -fsS "http://127.0.0.1:$1/healthz" >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
+
+# For the tests: one health check, with the env file given.
+if [ "${1:-}" = "--check" ]; then
+  healthy "$(listen_port "${2:?usage: deploy-remote.sh --check <env-file>}")"
+  exit
+fi
+
+port=$(listen_port /etc/palla/palla.env)
 new=$(cd "$(dirname "$0")" && pwd)
 
 install -d -m 0755 /usr/local/lib/palla
@@ -25,14 +51,14 @@ install -m 0755 "$new"/palla-linux-* /usr/local/bin/palla
 systemctl restart palla
 
 for _ in $(seq 20); do
-  if curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1; then
+  if healthy "$port"; then
     echo "palla is healthy"
     exit 0
   fi
   sleep 1
 done
 
-echo "palla did not become healthy within 20 s" >&2
+echo "palla did not become healthy on port $port within 20 s" >&2
 if [ "$had_prev" = 1 ]; then
   mv -f /usr/local/bin/palla.prev /usr/local/bin/palla
   systemctl restart palla
