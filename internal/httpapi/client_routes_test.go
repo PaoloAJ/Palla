@@ -73,3 +73,31 @@ func TestPrivacyIsPublic(t *testing.T) {
 		}
 	}
 }
+
+// The landing page is at / for everyone; a signed-in photographer gets a way
+// to their galleries in place of the sign-in links. The app itself starts at
+// /galleries.
+func TestLandingPage(t *testing.T) {
+	e := newEnv(t)
+	rec := e.do(nil, "GET", "/", nil)
+	expectPage(t, rec, http.StatusOK, "Your photos, their")
+	if body := rec.Body.String(); !strings.Contains(body, `href="/auth/google"`) || strings.Contains(body, `href="/galleries"`) {
+		t.Error("signed out: want the sign-in links and none to /galleries")
+	}
+	if got := rec.Header().Get("X-Robots-Tag"); got != "" {
+		t.Errorf("X-Robots-Tag = %q; search engines may list the landing page", got)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "private, no-cache" {
+		t.Errorf("Cache-Control = %q; the page depends on who asks", got)
+	}
+
+	body := e.do(e.owner, "GET", "/", nil).Body.String()
+	if !strings.Contains(body, `href="/galleries"`) || strings.Contains(body, "/auth/google") {
+		t.Error("signed in: want links to /galleries and none to sign in")
+	}
+
+	rec = e.do(nil, "HEAD", "/", nil)
+	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+		t.Errorf("HEAD /: %d with %d body bytes", rec.Code, rec.Body.Len())
+	}
+}

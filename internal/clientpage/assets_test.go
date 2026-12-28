@@ -126,3 +126,30 @@ func TestLoadAssetsImportCycle(t *testing.T) {
 		t.Errorf("Styles = %v, want %v", got.Styles, want)
 	}
 }
+
+func TestLoadLanding(t *testing.T) {
+	web := fstest.MapFS{
+		"index.html": {Data: []byte("<title>Palla</title>")},
+		".vite/manifest.json": {Data: []byte(`{
+  "src/client/main.ts": {"file": "assets/gallery-2.js", "isEntry": true},
+  "src/landing/main.ts": {"file": "assets/landing-5.js", "isEntry": true, "css": ["assets/landing-5.css"]},
+  "src/landing/photos/drive-960.webp": {"file": "assets/drive-960-AAA.webp"}
+}`)},
+	}
+	got, err := LoadLanding(web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Script != "/assets/landing-5.js" || !reflect.DeepEqual(got.Styles, []string{"/assets/landing-5.css"}) {
+		t.Errorf("LoadLanding = %+v, want the landing entry's files", got)
+	}
+	if url, err := (landing{Assets: got}).Photo("drive-960.webp"); err != nil || url != "/assets/drive-960-AAA.webp" {
+		t.Errorf("Photo = %q, %v", url, err)
+	}
+	if _, err := (landing{Assets: got}).Photo("gone.webp"); err == nil {
+		t.Error("Photo for a file that isn't in the build: err = nil")
+	}
+	if got, err := LoadLanding(fstest.MapFS{".gitkeep": {}}); err != nil || !reflect.DeepEqual(got, DevLanding()) {
+		t.Errorf("unbuilt dist: LoadLanding = %+v, %v; want DevLanding", got, err)
+	}
+}

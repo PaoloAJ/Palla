@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api, errorCode, isTerminal } from '../api/client'
 import type { Gallery, Photo } from '../api/types'
 import ErrorMessage from '../components/ErrorMessage'
+import Wordmark from '../components/Wordmark'
 import ThemeControl from '../components/ThemeControl'
 import { copyText } from '../lib/clipboard'
 import { runQueue, uploadPhoto } from '../lib/uploader'
@@ -198,7 +199,8 @@ export default function GalleryPage() {
   return (
     <main>
       <header className="app-header">
-        <Link to="/" className="back-link">All galleries</Link>
+        <Wordmark />
+        <Link to="/galleries" className="back-link">All galleries</Link>
         <Link to={`/galleries/${id}/settings`}>Settings</Link>
         <Link to={`/galleries/${id}/favorites`}>Favorites</Link>
         <ThemeControl />

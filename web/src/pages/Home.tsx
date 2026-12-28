@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Me } from '../api/types'
 import ThemeControl from '../components/ThemeControl'
+import Wordmark from '../components/Wordmark'
 import Dashboard from './Dashboard'
 
 const authErrors: Record<string, string> = {
@@ -45,7 +46,7 @@ export default function Home() {
   return (
     <>
       <header className="app-header">
-        <h1 className="wordmark">Palla</h1>
+        <h1><Wordmark /></h1>
         {me !== null && (
           <>
             <p className="app-header-user">Signed in as {me.email}</p>

@@ -82,7 +82,7 @@ Decided by the owner: Go or Rust, for performance. **Go chosen.**
 
 **Why Go:** the server's work is I/O-bound: streaming originals from Drive and serving thumbnails from disk. The bottleneck is network bandwidth, not CPU, so Rust's extra headroom wouldn't show. Go has official Google clients and a stdlib that covers HTTP, streaming zip, crypto and embedding, which keeps dependencies small and v1 fast to build.
 
-The photographer's app stays React + TypeScript (it runs in the browser and does the image resizing). The client gallery is rendered by the Go server with `html/template` and enhanced by a small vanilla TypeScript script: it is the page most people see, often on phones, so it should show photos on the first response without loading a framework.
+The photographer's app stays React + TypeScript (it runs in the browser and does the image resizing). The landing page at `/` and the client gallery are rendered by the Go server with `html/template` and enhanced by a small vanilla TypeScript script: it is the page most people see, often on phones, so it should show photos on the first response without loading a framework. The landing page is public and needs no app code: it offers sign-in, or the way to `/galleries` (where the React app starts) to someone already signed in.
 
 ## 5. System overview
 
@@ -115,7 +115,7 @@ The photographer's app stays React + TypeScript (it runs in the browser and does
  └──────────────────────────────────────────────────────────┘
 ```
 
-Two systemd services run on the server, `cloudflared` and `palla`, plus Postgres from Debian packages. `palla` listens only on `127.0.0.1`; nothing on the server accepts connections from the internet. The React photographer app and the client gallery's script and styles are embedded in the `palla` binary.
+Two systemd services run on the server, `cloudflared` and `palla`, plus Postgres from Debian packages. `palla` listens only on `127.0.0.1`; nothing on the server accepts connections from the internet. The React photographer app and the client gallery's and landing page's scripts, styles and photos are embedded in the `palla` binary.
 
 ## 6. Stack
 
@@ -214,7 +214,7 @@ Every query on photographer data is scoped by `owner_id`; every client query is 
 ### 8.1 Photographer sign-in
 1. `/auth/google` → Google consent with `openid email profile drive.file`, `access_type=offline`, `prompt=consent` on first link.
 2. Callback exchanges the code, upserts `users`, stores the encrypted refresh token, and creates the `Palla` root folder in Drive if missing.
-3. Sets an `HttpOnly; Secure; SameSite=Lax` session cookie.
+3. Sets an `HttpOnly; Secure; SameSite=Lax` session cookie and redirects to `/galleries`. A sign-in that fails lands there too, with `?auth_error=` saying why.
 
 Access tokens are refreshed on demand and cached (encrypted) until ~5 min before expiry. If a refresh fails with `invalid_grant`, mark credentials `revoked` and prompt the photographer to reconnect; galleries stay viewable (copies are on our disk) but downloads pause.
 

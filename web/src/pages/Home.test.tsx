@@ -27,21 +27,21 @@ afterEach(() => vi.unstubAllGlobals())
 describe('Home', () => {
   it('offers Google sign-in when signed out', async () => {
     mockMe(401, { error: 'unauthenticated' })
-    renderAt('/')
+    renderAt('/galleries')
     const link = await screen.findByRole('link', { name: 'Sign in with Google' })
     expect(link).toHaveAttribute('href', '/auth/google')
   })
 
   it('says what Palla does and links to the privacy policy when signed out', async () => {
     mockMe(401, { error: 'unauthenticated' })
-    renderAt('/')
+    renderAt('/galleries')
     expect(await screen.findByText(/originals stay in your own Google Drive/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
   })
 
   it('shows the signed-in photographer', async () => {
     mockMe(200, { id: 'u1', email: 'photo@example.com', name: 'Photo' })
-    renderAt('/')
+    renderAt('/galleries')
     expect(await screen.findByText('Signed in as photo@example.com')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
   })
@@ -57,19 +57,19 @@ describe('Home', () => {
     ],
   ])('explains auth_error=%s', async (code, message) => {
     mockMe(401, { error: 'unauthenticated' })
-    renderAt(`/?auth_error=${code}`)
+    renderAt(`/galleries?auth_error=${code}`)
     expect(await screen.findByText(message)).toBeInTheDocument()
   })
 
   it('falls back to a generic message for an unknown auth_error', async () => {
     mockMe(401, { error: 'unauthenticated' })
-    renderAt('/?auth_error=something_new')
+    renderAt('/galleries?auth_error=something_new')
     expect(await screen.findByText('Sign-in failed. Please try again.')).toBeInTheDocument()
   })
 
   it('says so when the server is unreachable', async () => {
     mockMe(500)
-    renderAt('/')
+    renderAt('/galleries')
     expect(await screen.findByText("Couldn't reach the server.")).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Sign in with Google' })).not.toBeInTheDocument()
   })
@@ -83,7 +83,7 @@ describe('Home', () => {
           : new Response(null, { status: 204 }),
     )
     vi.stubGlobal('fetch', fetchMock)
-    renderAt('/')
+    renderAt('/galleries')
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('link', { name: 'Sign in with Google' })).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({ method: 'POST' }))
@@ -91,13 +91,13 @@ describe('Home', () => {
 
   it('puts the theme control in the app header, signed out and signed in', async () => {
     mockMe(401, { error: 'unauthenticated' })
-    const out = renderAt('/')
+    const out = renderAt('/galleries')
     await screen.findByRole('link', { name: 'Sign in with Google' })
     expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Dark' })).toBeInTheDocument()
     out.unmount()
 
     mockMe(200, { id: 'u1', email: 'photo@example.com', name: 'Photo' })
-    renderAt('/')
+    renderAt('/galleries')
     await screen.findByText('Signed in as photo@example.com')
     expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Dark' })).toBeInTheDocument()
   })
@@ -113,7 +113,7 @@ describe('Home', () => {
             : new Response(null, { status: 500 }),
       ),
     )
-    renderAt('/')
+    renderAt('/galleries')
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
     expect(await screen.findByText("Couldn't sign out. Please try again.")).toBeInTheDocument()
     expect(screen.getByText('Signed in as photo@example.com')).toBeInTheDocument()
@@ -121,9 +121,16 @@ describe('Home', () => {
 
   it('links to the account page when signed in', async () => {
     mockMe(200, { id: 'u1', email: 'photo@example.com', name: 'Photo' })
-    renderAt('/')
+    renderAt('/galleries')
     const link = await screen.findByRole('link', { name: 'Account' })
     expect(link).toHaveAttribute('href', '/account')
     expect(within(screen.getByRole('banner')).getByRole('link', { name: 'Account' })).toBe(link)
+  })
+
+  it('links the wordmark to the landing page', async () => {
+    mockMe(200, { id: 'u1', email: 'photo@example.com', name: 'Photo' })
+    renderAt('/galleries')
+    await screen.findByText('Signed in as photo@example.com')
+    expect(screen.getByRole('link', { name: 'Palla' })).toHaveAttribute('href', '/')
   })
 })

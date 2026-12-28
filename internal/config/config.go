@@ -19,8 +19,11 @@ type Config struct {
 	DriveRootName      string
 	// ContactEmail is shown on the privacy page; empty leaves it out.
 	ContactEmail string
-	TokenKey     []byte
-	CookieKey    []byte
+	// SourceURL is where the landing page sends people who want to run Palla
+	// themselves; empty leaves that out.
+	SourceURL string
+	TokenKey  []byte
+	CookieKey []byte
 	// WebDev makes client pages load their script and styles from the Vite
 	// dev server instead of the embedded build (make dev-api sets it).
 	WebDev bool
@@ -81,6 +84,14 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("PUBLIC_URL must be an absolute http(s) URL, got %q", raw))
 		} else {
 			c.PublicURL = u
+		}
+	}
+	if raw := getenv("SOURCE_URL"); raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			errs = append(errs, fmt.Errorf("SOURCE_URL must be an absolute http(s) URL, got %q", raw))
+		} else {
+			c.SourceURL = raw
 		}
 	}
 	if raw := getenv("WEB_DEV"); raw != "" {

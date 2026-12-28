@@ -32,12 +32,12 @@ export default function AccountPage() {
       setBusy(false)
       return
     }
-    navigate('/')
+    navigate('/galleries')
   }
 
   return (
     <>
-      <PageHeader backTo="/" backLabel="All galleries" />
+      <PageHeader backTo="/galleries" backLabel="All galleries" />
       <main className="page settings">
         <h1 className="gallery-title">Account</h1>
         {loadFailed && <p role="alert">Couldn't load your account.</p>}

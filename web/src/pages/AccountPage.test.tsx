@@ -18,7 +18,7 @@ async function renderPage() {
     <MemoryRouter initialEntries={['/account']}>
       <Routes>
         <Route path="/account" element={<AccountPage />} />
-        <Route path="/" element={<p>home page</p>} />
+        <Route path="/galleries" element={<p>home page</p>} />
       </Routes>
     </MemoryRouter>,
   )

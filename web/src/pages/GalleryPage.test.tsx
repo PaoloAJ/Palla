@@ -417,6 +417,8 @@ describe('gallery page links, deletes and missing photos', () => {
   it('links to settings and favorites', async () => {
     stubGallery([])
     await renderPage()
+    expect(screen.getByRole('link', { name: 'Palla' })).toHaveAttribute('href', '/')
+    expect(screen.getByRole('link', { name: 'All galleries' })).toHaveAttribute('href', '/galleries')
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/galleries/g1/settings')
     expect(screen.getByRole('link', { name: 'Favorites' })).toHaveAttribute('href', '/galleries/g1/favorites')
   })

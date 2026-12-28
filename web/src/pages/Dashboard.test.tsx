@@ -5,9 +5,9 @@ import Dashboard from './Dashboard'
 
 function renderDashboard() {
   return render(
-    <MemoryRouter initialEntries={['/']}>
+    <MemoryRouter initialEntries={['/galleries']}>
       <Routes>
-        <Route path="/" element={<Dashboard />} />
+        <Route path="/galleries" element={<Dashboard />} />
         <Route path="/galleries/:id" element={<p>gallery page</p>} />
       </Routes>
     </MemoryRouter>,

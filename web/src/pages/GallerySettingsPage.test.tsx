@@ -32,7 +32,7 @@ async function renderPage() {
     <MemoryRouter initialEntries={['/galleries/g1/settings']}>
       <Routes>
         <Route path="/galleries/:id/settings" element={<GallerySettingsPage />} />
-        <Route path="/" element={<p>home page</p>} />
+        <Route path="/galleries" element={<p>home page</p>} />
       </Routes>
     </MemoryRouter>,
   )

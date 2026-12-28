@@ -26,6 +26,20 @@ body {
   overflow-wrap: anywhere;
 }
 
+.wordmark {
+  display: inline-block;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 1.5rem;
+  text-decoration: none;
+}
+
+.wordmark:hover {
+  text-decoration: underline;
+}
+
 .meta {
   margin: 4px 0 0;
   color: var(--ink-2);

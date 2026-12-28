@@ -9,12 +9,12 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { '/api': api, '/auth': api, '/img': api, '/dl': api, '/g/': api, '/privacy': api },
+    proxy: { '^/(\\?.*)?$': api, '/api': api, '/auth': api, '/img': api, '/dl': api, '/g/': api, '/privacy': api },
   },
   build: {
     manifest: true,
     rolldownOptions: {
-      input: { app: 'index.html', gallery: 'src/client/main.ts' },
+      input: { app: 'index.html', gallery: 'src/client/main.ts', landing: 'src/landing/main.ts' },
     },
   },
   test: {

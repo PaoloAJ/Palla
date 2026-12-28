@@ -6,6 +6,8 @@ import (
 	"html/template"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -624,9 +626,57 @@ func TestPrivacyPage(t *testing.T) {
 	}
 	p.Contact = "hello@palla.example"
 	body := get()
-	for _, want := range []string{"Limited Use requirements", `href="mailto:hello@palla.example"`, "address below"} {
+	for _, want := range []string{"Limited Use requirements", `<a class="wordmark" href="/">Palla</a>`, `href="mailto:hello@palla.example"`, "address below"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}
+	}
+}
+
+func landingBody(t *testing.T, p *Pages, signedIn bool) string {
+	t.Helper()
+	w := httptest.NewRecorder()
+	p.Home(w, httptest.NewRequest("GET", "/", nil), signedIn)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d", w.Code)
+	}
+	return w.Body.String()
+}
+
+func TestLandingOptionalParts(t *testing.T) {
+	p := newPages(t, &fakeGalleries{}, built)
+	p.Landing = DevLanding()
+	body := landingBody(t, p, false)
+	mustNotContain(t, body, "open source", "Source code", "mailto:", "noindex", "/src/client/main.ts")
+	mustContain(t, body, `src="/src/landing/main.ts"`, `src="/src/landing/photos/mountains-1600.webp"`,
+		`<link rel="canonical" href="https://palla.example/">`, `href="/privacy"`)
+
+	p.Source, p.Contact = "https://code.example/palla", "hello@palla.example"
+	mustContain(t, landingBody(t, p, false), "Palla is open source", `<a href="https://code.example/palla">Source code</a>`,
+		`href="mailto:hello@palla.example"`)
+}
+
+// Every photo the template names has to be in the source tree, or a built
+// page would fail.
+func TestLandingPhotosExist(t *testing.T) {
+	p := newPages(t, &fakeGalleries{}, built)
+	p.Landing = DevLanding()
+	names := regexp.MustCompile(`/src/landing/photos/[\w.-]+`).FindAllString(landingBody(t, p, false), -1)
+	if len(names) == 0 {
+		t.Fatal("no photos on the page")
+	}
+	for _, name := range names {
+		if _, err := os.Stat("../../web" + name); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestLandingPhotoMissingFromBuildIsA500(t *testing.T) {
+	p := newPages(t, &fakeGalleries{}, built)
+	w := httptest.NewRecorder()
+	p.Home(w, httptest.NewRequest("GET", "/", nil), false)
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("status %d, want 500", w.Code)
 	}
 }

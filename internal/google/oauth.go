@@ -74,7 +74,7 @@ func (s *SignIn) Callback(w http.ResponseWriter, r *http.Request) {
 			code = "access_denied"
 		}
 		http.SetCookie(w, s.stateCookie("", -1))
-		http.Redirect(w, r, "/?auth_error="+code, http.StatusFound)
+		http.Redirect(w, r, "/galleries?auth_error="+code, http.StatusFound)
 		return
 	}
 
@@ -87,11 +87,11 @@ func (s *SignIn) Callback(w http.ResponseWriter, r *http.Request) {
 
 	userID, err := s.complete(r.Context(), q.Get("code"))
 	if errors.Is(err, errNoRefreshToken) {
-		http.Redirect(w, r, "/?auth_error=no_refresh_token", http.StatusFound)
+		http.Redirect(w, r, "/galleries?auth_error=no_refresh_token", http.StatusFound)
 		return
 	}
 	if errors.Is(err, errNoDriveAccess) {
-		http.Redirect(w, r, "/?auth_error=drive_access_required", http.StatusFound)
+		http.Redirect(w, r, "/galleries?auth_error=drive_access_required", http.StatusFound)
 		return
 	}
 	if err == nil {
@@ -99,10 +99,10 @@ func (s *SignIn) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Error("google sign-in failed", "err", err)
-		http.Redirect(w, r, "/?auth_error=sign_in_failed", http.StatusFound)
+		http.Redirect(w, r, "/galleries?auth_error=sign_in_failed", http.StatusFound)
 		return
 	}
-	http.Redirect(w, r, "/", http.StatusFound)
+	http.Redirect(w, r, "/galleries", http.StatusFound)
 }
 
 var (

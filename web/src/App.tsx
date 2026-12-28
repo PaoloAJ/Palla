@@ -9,7 +9,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Home />} />
+        <Route path="/galleries" element={<Home />} />
         <Route path="/galleries/:id" element={<GalleryPage />} />
         <Route path="/galleries/:id/settings" element={<GallerySettingsPage />} />
         <Route path="/galleries/:id/favorites" element={<FavoritesPage />} />

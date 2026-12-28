@@ -1,0 +1,104 @@
+{{define "landing" -}}
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('palla.theme')==='dark'?'dark':'light'}catch(e){}</script>
+<title>Palla: private photo galleries for photographers</title>
+<meta name="description" content="Clients pick their favorites from a link, and the originals stay in your own Google Drive.">
+<link rel="canonical" href="{{.Site}}/">
+<meta property="og:title" content="Palla">
+<meta property="og:description" content="Private galleries for photographers. Clients pick their favorites from a link, and the originals stay in your own Google Drive.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{.Site}}/">
+<meta property="og:image" content="{{.Site}}{{.Photo "preview.jpg"}}">
+{{- template "assets" .Assets}}
+</head>
+<body>
+<section class="hero">
+<img src="{{.Photo "mountains-1600.webp"}}" srcset="{{.Photo "mountains-960.webp"}} 960w, {{.Photo "mountains-1600.webp"}} 1600w, {{.Photo "mountains-2400.webp"}} 2400w" sizes="(max-width: 640px) 640px, max(100vw, 960px)" width="2400" height="1600" alt="Blue mountain ridges under a pale sky" fetchpriority="high">
+<div class="wide">
+<header class="bar">
+<a class="wordmark" href="/">Palla</a>
+<span id="theme"></span>
+{{if .SignedIn}}<a href="/galleries">Your galleries</a>{{else}}<a href="/auth/google">Sign in</a>{{end}}
+</header>
+<h1>Your photos, their&nbsp;choice.</h1>
+</div>
+<div class="wide hero-foot">
+<p>Private galleries for photographers. Clients pick their favorites from a link, and the originals stay in your own Google Drive.</p>
+{{template "start" .}}
+</div>
+</section>
+<main>
+<section class="upload">
+<div class="wide pair">
+<h2>You upload the shoot.</h2>
+<p class="lead">Drop the files in. The originals go to a folder in your Drive, and Palla makes the lighter copies your client sees.</p>
+</div>
+<img src="{{.Photo "drive-1600.webp"}}" srcset="{{.Photo "drive-960.webp"}} 960w, {{.Photo "drive-1600.webp"}} 1600w, {{.Photo "drive-2400.webp"}} 2400w" sizes="100vw" width="2400" height="1600" alt="An orange supercar at speed" loading="lazy">
+</section>
+<section class="wide heart-section">
+<div>
+<h2>They heart the ones they want.</h2>
+<p class="lead">No account and no app. They open your link, look through the photos on whatever is in their hand, and leave an email address so you know whose picks they are.</p>
+</div>
+<ul class="picks">
+<li>{{template "pick-1" .}}{{template "heart" "picked"}}</li>
+<li><img src="{{.Photo "pick-2-960.webp"}}" srcset="{{.Photo "pick-2-480.webp"}} 480w, {{.Photo "pick-2-960.webp"}} 960w" sizes="(min-width: 1000px) 20vw, 31vw" width="960" height="1440" alt="A classic sports car at speed, in black and white" loading="lazy">{{template "heart" ""}}</li>
+<li>{{template "pick-3" .}}{{template "heart" "picked"}}</li>
+</ul>
+</section>
+<section class="wide names">
+<h2>You get two names.</h2>
+<ul>
+<li>DSC07546{{template "pick-1" .}}</li>
+<li>DSC06887{{template "pick-3" .}}</li>
+</ul>
+<p class="lead">Copy the list, paste it into Lightroom's filter, and edit only what they chose.</p>
+</section>
+<dl class="wide facts">
+<div><dt>The originals stay yours</dt><dd>Palla makes a folder for each gallery in your own Google Drive and uploads your JPEGs and PNGs there. It can only see the files it made.</dd></div>
+<div><dt>Nothing for clients to sign up for</dt><dd>They open a link. Add a password, an end date or both when a gallery needs them.</dd></div>
+<div><dt>Full-size downloads, or none</dt><dd>One photo or the whole gallery as a zip, straight from your originals. Turn downloads off for any gallery.</dd></div>
+<div><dt>It opens well on a phone</dt><dd>One photo to a screen, and a swipe to the next. On a laptop the same link opens as a grid.</dd></div>
+</dl>
+{{- if .Source}}
+<section class="wide pair source">
+<h2>Or run it on your own&nbsp;server.</h2>
+<div>
+<p class="lead">Palla is open source. It's one program and a Postgres database, small enough for a computer at home, and it does everything this site does. You bring a domain and your own Google sign-in.</p>
+<a href="{{.Source}}">Get the source</a>
+</div>
+</section>
+{{- end}}
+<section class="closing">
+<img src="{{.Photo "skyline-1600.webp"}}" srcset="{{.Photo "skyline-960.webp"}} 960w, {{.Photo "skyline-1600.webp"}} 1600w, {{.Photo "skyline-2400.webp"}} 2400w" sizes="(max-width: 690px) 690px, 100vw" width="2400" height="1600" alt="Lower Manhattan at night" loading="lazy">
+<div class="wide">
+<h2>Start with your last shoot.</h2>
+{{template "start" .}}
+</div>
+</section>
+</main>
+<footer class="wide site-footer">
+<p>Photographs by Paolo Villanueva</p>
+{{- if .Source}}
+<a href="{{.Source}}">Source code</a>
+{{- end}}
+<a href="/privacy">Privacy policy</a>
+{{- if .Contact}}
+<a href="mailto:{{.Contact}}">{{.Contact}}</a>
+{{- end}}
+</footer>
+</body>
+</html>
+{{end}}
+
+{{define "start"}}{{if .SignedIn}}<a class="on-photo" href="/galleries">Open your galleries</a>{{else}}<a class="on-photo" href="/auth/google">Sign in with Google</a>{{end}}{{end}}
+
+{{define "pick-1"}}<img src="{{.Photo "pick-1-960.webp"}}" srcset="{{.Photo "pick-1-480.webp"}} 480w, {{.Photo "pick-1-960.webp"}} 960w" sizes="(min-width: 1000px) 30vw, 34vw" width="960" height="1440" alt="The rear quarter of an orange supercar" loading="lazy">{{end}}
+
+{{define "pick-3"}}<img src="{{.Photo "pick-3-960.webp"}}" srcset="{{.Photo "pick-3-480.webp"}} 480w, {{.Photo "pick-3-960.webp"}} 960w" sizes="(min-width: 1000px) 30vw, 34vw" width="960" height="1440" alt="A blue supercar with its doors up" loading="lazy">{{end}}
+
+{{define "heart"}}<svg class="{{.}}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 4.6 13a4.9 4.9 0 0 1 0-6.9 4.8 4.8 0 0 1 6.8 0l.6.7.6-.7a4.8 4.8 0 0 1 6.8 0 4.9 4.9 0 0 1 0 6.9Z"/></svg>{{end}}

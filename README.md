@@ -43,7 +43,7 @@ cmd/palla/             entry point (serve, media rebuild)
 internal/              server code: httpapi, clientpage, auth, google, gallery, media,
                        download, account, jobs, secret, config, db (sqlc)
 db/                    migrations and SQL queries (sqlc)
-web/                   React app (dashboard, uploader) and the client gallery script (web/src/client)
+web/                   React app (dashboard, uploader), the client gallery script (web/src/client) and the landing page's styles and photos (web/src/landing)
 deploy/                systemd units, cloudflared config, env example
 scripts/               server setup, deploy, backup, and their tests
 .github/workflows/     CI
@@ -99,7 +99,8 @@ First time? Follow [docs/first-deploy.md](docs/first-deploy.md), which also cove
 | `GOOGLE_CLIENT_ID` | OAuth client |
 | `GOOGLE_CLIENT_SECRET` | OAuth client |
 | `DRIVE_ROOT_NAME` | Drive folder name, default `Palla` (dev: `Palla (dev)`) |
-| `CONTACT_EMAIL` | optional; shown on the public privacy page |
+| `CONTACT_EMAIL` | optional; shown on the landing and privacy pages |
+| `SOURCE_URL` | optional; address of the source code. When set, the landing page offers running Palla yourself |
 | `TOKEN_ENCRYPTION_KEY` | encrypts stored Google tokens |
 | `COOKIE_SIGNING_KEY` | signs session and gallery-access cookies |
 | `WEB_DEV` | dev only: `1` makes client gallery pages load their script and styles from the Vite dev server, even if `web/dist` holds an old build. `make dev-api` sets it; refused with an https `PUBLIC_URL` |
