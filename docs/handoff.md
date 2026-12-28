@@ -81,7 +81,7 @@ Snapshot of where the project stands on 2026-12-28. It's for whoever picks the w
 - **Gallery passwords:** 4–128 characters and not trimmed. The owner is never asked for the password.
 
 **Accounts**
-- **Open sign-ups:** anyone with a Google account can use Palla, with a storage limit each (`STORAGE_LIMIT_GB`).
+- **Open sign-ups:** anyone with a Google account can use Palla, with a storage limit each (`STORAGE_LIMIT_GB`). The server's owner is exempt (`UNLIMITED_EMAILS`).
 - **Deleting an account** requires typing the account's email.
 
 **Deploy**

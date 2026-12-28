@@ -65,7 +65,10 @@ type Service struct {
 	// StorageLimit is how many bytes of web copies each photographer may keep;
 	// zero means no limit.
 	StorageLimit int64
-	storageMu    sync.Mutex
+	// UnlimitedEmails are the accounts, in lower case, StorageLimit doesn't
+	// apply to.
+	UnlimitedEmails []string
+	storageMu       sync.Mutex
 	// Now is the clock for settings changes; nil means time.Now.
 	Now func() time.Time
 }

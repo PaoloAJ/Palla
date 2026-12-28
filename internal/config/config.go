@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
@@ -25,8 +26,11 @@ type Config struct {
 	// StorageLimit is how many bytes of web copies each photographer may keep;
 	// zero means no limit.
 	StorageLimit int64
-	TokenKey     []byte
-	CookieKey    []byte
+	// UnlimitedEmails are the Google accounts, in lower case, that StorageLimit
+	// doesn't apply to.
+	UnlimitedEmails []string
+	TokenKey        []byte
+	CookieKey       []byte
 	// WebDev makes client pages load their script and styles from the Vite
 	// dev server instead of the embedded build (make dev-api sets it).
 	WebDev bool
@@ -103,6 +107,16 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, fmt.Errorf("STORAGE_LIMIT_GB must be a whole number, or 0 for no limit, got %q", raw))
 	} else {
 		c.StorageLimit = gb * 1_000_000_000
+	}
+	for email := range strings.SplitSeq(getenv("UNLIMITED_EMAILS"), ",") {
+		email = strings.ToLower(strings.TrimSpace(email))
+		switch {
+		case email == "":
+		case !strings.Contains(email, "@") || strings.ContainsAny(email, " ;"):
+			errs = append(errs, fmt.Errorf("UNLIMITED_EMAILS must be email addresses separated by commas, got %q", email))
+		default:
+			c.UnlimitedEmails = append(c.UnlimitedEmails, email)
+		}
 	}
 	if raw := getenv("WEB_DEV"); raw != "" {
 		on, err := strconv.ParseBool(raw)

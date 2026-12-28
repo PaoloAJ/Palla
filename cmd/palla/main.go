@@ -117,8 +117,9 @@ func serve() error {
 		Media:    store,
 		RootName: cfg.DriveRootName,
 		// At most four Argon2 password hashes at once, process-wide.
-		PasswordSlots: make(chan struct{}, 4),
-		StorageLimit:  cfg.StorageLimit,
+		PasswordSlots:   make(chan struct{}, 4),
+		StorageLimit:    cfg.StorageLimit,
+		UnlimitedEmails: cfg.UnlimitedEmails,
 	}
 	runner := &jobs.Runner{Q: q, Media: store, Galleries: galleries}
 	go runner.Run(ctx)

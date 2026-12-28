@@ -98,6 +98,38 @@ func TestStorageIsPerPhotographer(t *testing.T) {
 	}
 }
 
+func TestUnlimitedEmails(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	g := newGallery(t, f)
+	ctx := context.Background()
+	f.svc.StorageLimit = 1000
+	in := validInput()
+	in.CopyBytes = 1001
+	register := func() error {
+		_, _, err := f.svc.RegisterPhoto(ctx, f.owner.ID, g.ID, in, "")
+		return err
+	}
+	f.svc.UnlimitedEmails = []string{"someone-else@example.com"}
+	if err := register(); !errors.Is(err, gallery.ErrStorageLimit) {
+		t.Fatalf("not listed: err = %v", err)
+	}
+	// Google may give the address back in another case.
+	u, err := f.q.UpsertUser(ctx, db.UpsertUserParams{GoogleSub: f.owner.GoogleSub, Email: "Owner@Example.com"})
+	if err != nil || u.ID != f.owner.ID {
+		t.Fatal(u, err)
+	}
+	f.svc.UnlimitedEmails = append(f.svc.UnlimitedEmails, "owner@example.com")
+	if err := register(); err != nil {
+		t.Errorf("listed: %v", err)
+	}
+	if st, err := f.svc.Storage(ctx, f.owner.ID); err != nil || st != (gallery.Storage{Used: 1001}) {
+		t.Errorf("listed: storage = %+v, %v; want no limit", st, err)
+	}
+	if st, err := f.svc.Storage(ctx, otherUser(t, f).ID); err != nil || st.Limit != 1000 {
+		t.Errorf("someone else: storage = %+v, %v", st, err)
+	}
+}
+
 // What the browser said is not trusted: bigger copies count at their real size.
 func TestPutSizeCountsRealBytes(t *testing.T) {
 	f := newFixture(t, "root-1", false)
