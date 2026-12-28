@@ -27,6 +27,7 @@ type Gallery struct {
 	ExpiresAt     *time.Time
 	CoverPhotoID  *uuid.UUID
 	CreatedAt     time.Time
+	PicksSeenAt   *time.Time
 }
 
 type GalleryVisitor struct {

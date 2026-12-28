@@ -312,3 +312,82 @@ func TestGalleryPickCount(t *testing.T) {
 	}
 	check(1)
 }
+
+// "New picks" follows the photographer, not the browser: opening Favorites
+// clears it until someone picks again.
+func TestNewPicks(t *testing.T) {
+	e := newEnv(t)
+	gid, slug, photos := e.openGallery(t)
+	ctx := context.Background()
+	newPicks := func() bool {
+		t.Helper()
+		type picks struct {
+			NewPicks bool `json:"newPicks"`
+		}
+		var list struct {
+			Galleries []picks `json:"galleries"`
+		}
+		var one struct {
+			Gallery picks `json:"gallery"`
+		}
+		decode(t, e.do(e.owner, "GET", "/api/galleries", nil), &list)
+		decode(t, e.do(e.owner, "GET", "/api/galleries/"+gid, nil), &one)
+		if list.Galleries[0] != one.Gallery {
+			t.Errorf("list says %+v, gallery says %+v", list.Galleries[0], one.Gallery)
+		}
+		return one.Gallery.NewPicks
+	}
+	seen := func(c *http.Cookie, at string, status int, code string) {
+		t.Helper()
+		rec := e.do(c, "POST", "/api/galleries/"+gid+"/favorites/seen", []byte(`{"lastPickAt":`+at+`}`), "Content-Type", "application/json")
+		e.expect(t, rec, status, code)
+	}
+	// pick makes a pick at a moment finer than a millisecond, which has to
+	// survive the trip through the browser.
+	pick := func(c *http.Cookie, photo string, at time.Time) string {
+		t.Helper()
+		e.expect(t, e.do(c, "PUT", "/g/"+slug+"/favorites/"+photo, nil), http.StatusNoContent, "")
+		if _, err := e.tx.Exec(ctx, "UPDATE favorites SET created_at=$1 WHERE photo_id=$2", at, photo); err != nil {
+			t.Fatal(err)
+		}
+		var favs struct {
+			LastPickAt string `json:"lastPickAt"`
+		}
+		decode(t, e.do(e.owner, "GET", "/api/galleries/"+gid+"/favorites", nil), &favs)
+		return `"` + favs.LastPickAt + `"`
+	}
+
+	ana := e.joined(t, slug, gid, "ana@example.com")
+	if newPicks() {
+		t.Error("new picks before anyone picked")
+	}
+	first := pick(ana, photos[0], time.Date(2026, 12, 1, 10, 0, 0, 123456000, time.UTC))
+	if !newPicks() {
+		t.Error("a first pick isn't new")
+	}
+	seen(e.other, first, http.StatusNotFound, "not_found")
+	seen(nil, first, http.StatusUnauthorized, "unauthenticated")
+	seen(e.owner, `null`, http.StatusBadRequest, "invalid_request")
+	if !newPicks() {
+		t.Error("a refused request marked the picks as seen")
+	}
+	seen(e.owner, first, http.StatusNoContent, "")
+	if newPicks() {
+		t.Error("seen picks are still new")
+	}
+	second := pick(ana, photos[1], time.Date(2026, 12, 1, 10, 0, 0, 123457000, time.UTC))
+	if !newPicks() {
+		t.Error("a later pick isn't new")
+	}
+	seen(e.owner, second, http.StatusNoContent, "")
+	seen(e.owner, first, http.StatusNoContent, "")
+	if newPicks() {
+		t.Error("an older moment made seen picks new again")
+	}
+	// A moment in the future counts as now, so it can't hide later picks.
+	seen(e.owner, `"2999-01-01T00:00:00Z"`, http.StatusNoContent, "")
+	pick(ana, photos[0], time.Now().Add(time.Hour))
+	if !newPicks() {
+		t.Error("a moment in the future hid a later pick")
+	}
+}

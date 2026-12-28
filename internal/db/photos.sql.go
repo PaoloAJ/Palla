@@ -217,7 +217,7 @@ func (q *Queries) GetReadyPhotoInGallery(ctx context.Context, arg GetReadyPhotoI
 }
 
 const getVisitorPhoto = `-- name: GetVisitorPhoto :one
-SELECT p.id, p.status, g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at
+SELECT p.id, p.status, g.id, g.owner_id, g.slug, g.title, g.drive_folder_id, g.password_hash, g.downloads, g.expires_at, g.cover_photo_id, g.created_at, g.picks_seen_at
 FROM photos p
 JOIN galleries g ON g.id = p.gallery_id
 WHERE p.id = $1
@@ -245,6 +245,7 @@ func (q *Queries) GetVisitorPhoto(ctx context.Context, id uuid.UUID) (GetVisitor
 		&i.Gallery.ExpiresAt,
 		&i.Gallery.CoverPhotoID,
 		&i.Gallery.CreatedAt,
+		&i.Gallery.PicksSeenAt,
 	)
 	return i, err
 }

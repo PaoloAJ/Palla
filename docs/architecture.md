@@ -169,6 +169,7 @@ galleries
   title           text
   drive_folder_id text
   cover_photo_id  uuid null → photos.id
+  picks_seen_at   timestamptz null   -- latest pick the photographer has seen
   password_hash   text null          -- Argon2id
   downloads       boolean
   expires_at      timestamptz null
@@ -248,7 +249,7 @@ Errors to surface clearly: Drive storage full (`storageQuotaExceeded`), revoked 
 6. **Known limit.** A new link does not revoke what a visitor already holds on an open gallery: `/img/:photoId/...` and `/dl/photo/:photoId` URLs they have keep working, because those routes check the photo's gallery, not the slug. Access cookies (`palla_ga_<galleryID>`) survive a new link for the same reason. Only the `/g/<slug>` entry points die. This is deliberate and not fixed.
 
 ### 8.5 Favorites
-Client enters an email once per gallery (trimmed, lowercased, not verified in v1) → `gallery_visitors` row + visitor cookie `palla_v_<galleryID>` = `<visitorID>.<mac>` (HMAC-SHA256 over the gallery and visitor IDs; `Path=/`, 365 days, same flags as the access cookie). The cookie counts only while its visitor row still exists in that gallery. Toggling a heart writes to `favorites`. The gallery's Favorites tab shows each visitor's favorites, notes the photos someone else picked too, and has a "Copy filenames" button for each visitor and one for everyone's picks together: the favorites in gallery order, each filename without its extension, joined with `", "` (pastes into Lightroom's "Filename contains" filter).
+Client enters an email once per gallery (trimmed, lowercased, not verified in v1) → `gallery_visitors` row + visitor cookie `palla_v_<galleryID>` = `<visitorID>.<mac>` (HMAC-SHA256 over the gallery and visitor IDs; `Path=/`, 365 days, same flags as the access cookie). The cookie counts only while its visitor row still exists in that gallery. Toggling a heart writes to `favorites`. The gallery's Favorites tab shows each visitor's favorites, notes the photos someone else picked too, and has a "Copy filenames" button for each visitor and one for everyone's picks together: the favorites in gallery order, each filename without its extension, joined with `", "` (pastes into Lightroom's "Filename contains" filter). Opening it also records the latest pick shown in `galleries.picks_seen_at`, so the gallery list says "New picks" on every device until then.
 
 ### 8.6 Downloads
 - **Single photo:** `GET /dl/photo/:photoId` → access + `downloads` check → server calls Drive `files.get?alt=media` with the owner's token and pipes the stream to the client with `Content-Disposition: attachment` (UTF-8 filename via `mime.FormatMediaType`, the original filename kept). Nothing is written to disk.

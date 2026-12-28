@@ -40,6 +40,13 @@ FROM favorites f
 JOIN photos p ON p.id = f.photo_id
 WHERE p.gallery_id = $1 AND p.status = 'ready';
 
+-- name: MarkPicksSeen :execrows
+-- Never moves back, so an old tab can't make seen picks new again, and never
+-- past now, so later picks still count as new.
+UPDATE galleries
+SET picks_seen_at = GREATEST(picks_seen_at, LEAST(sqlc.arg(seen_at)::timestamptz, now()))
+WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id);
+
 -- name: GetGalleryBySlug :one
 SELECT sqlc.embed(g), u.name AS owner_name
 FROM galleries g

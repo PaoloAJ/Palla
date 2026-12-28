@@ -10,6 +10,8 @@ export type Gallery = {
   // How many people have favorites here, and when the latest was picked.
   pickerCount: number
   lastPickAt: string | null
+  // Whether any were made since the photographer last opened Favorites.
+  newPicks: boolean
 }
 export type Photo = {
   id: string
