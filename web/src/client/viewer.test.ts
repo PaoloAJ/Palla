@@ -11,7 +11,7 @@ function makeGrid(downloads?: string): HTMLElement {
     ids
       .map(
         (id, i) =>
-          `<li><a href="/img/${id}/l" data-photo="${id}" data-index="${i}"><img src="/img/${id}/s" alt="Photo ${i + 1} of 3"></a></li>`,
+          `<li><a href="/img/${id}/l" data-photo="${id}" data-index="${i}"><img src="/img/${id}/s" width="3000" height="2000" alt="Photo ${i + 1} of 3"></a></li>`,
       )
       .join('') +
     '<li class="grid-end" aria-hidden="true"></li></ul>'
@@ -406,6 +406,59 @@ test('closing clears the photo so reopening never shows the previous one', () =>
   expect(photo().alt).toBe('')
   clickTile(2)
   expect(photo().getAttribute('srcset')).toBe('/img/ccc/m 1600w, /img/ccc/l 2560w')
+})
+
+// jsdom loads no images, so a tile counts as loaded only when told to.
+const loadTile = (i: number, src: string) => {
+  const img = tile(i).querySelector('img') as HTMLImageElement
+  Object.defineProperty(img, 'complete', { value: true })
+  Object.defineProperty(img, 'currentSrc', { value: src })
+}
+
+test('shows the grid photo until the large copy has loaded', () => {
+  create()
+  loadTile(1, 'http://localhost/img/bbb/t')
+  clickTile(1)
+  expect(photo().style.backgroundImage).toContain('/img/bbb/t')
+  photo().dispatchEvent(new Event('load'))
+  expect(photo().style.backgroundImage).toBe('')
+})
+
+test('uses the small copy while loading when the tile itself has not loaded', () => {
+  create()
+  clickTile(1)
+  viewer!.next()
+  expect(photo().style.backgroundImage).toContain('/img/ccc/s')
+})
+
+// An <img> keeps showing its old photo until the new one arrives, which would
+// hide the preview.
+test('each photo gets a fresh image, and a late load of the last one changes nothing', () => {
+  create()
+  clickTile(0)
+  const first = photo()
+  viewer!.next()
+  expect(photo()).not.toBe(first)
+  expect(dialog().querySelectorAll('img')).toHaveLength(1)
+  expect(photo().classList.contains('viewer-change')).toBe(true)
+  first.dispatchEvent(new Event('load'))
+  expect(photo().style.backgroundImage).toContain('/img/bbb/s')
+})
+
+test('portraits and small photos are offered at their real widths', () => {
+  const grid = makeGrid()
+  const size = (i: number, w: number, h: number) => {
+    const img = grid.querySelectorAll('img')[i]
+    img.setAttribute('width', String(w))
+    img.setAttribute('height', String(h))
+  }
+  size(0, 4000, 6000)
+  size(1, 1122, 1402)
+  viewer = createViewer(grid, document.createElement('html'))
+  clickTile(0)
+  expect(photo().getAttribute('srcset')).toBe('/img/aaa/m 1067w, /img/aaa/l 1707w')
+  viewer.next()
+  expect(photo().getAttribute('srcset')).toBe('/img/bbb/l 1122w')
 })
 
 test('arrow keys held with Cmd, Ctrl or Alt are left to the browser', () => {

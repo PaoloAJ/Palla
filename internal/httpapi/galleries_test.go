@@ -187,7 +187,7 @@ func (e *env) register(t *testing.T, galleryID string) string {
 
 func (e *env) putAll(t *testing.T, photoID string) {
 	t.Helper()
-	for _, sz := range []string{"s", "m", "l"} {
+	for _, sz := range []string{"s", "t", "m", "l"} {
 		e.expect(t, e.do(e.owner, "PUT", "/api/photos/"+photoID+"/sizes/"+sz, jpegBody), http.StatusNoContent, "")
 	}
 }

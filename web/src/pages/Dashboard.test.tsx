@@ -54,6 +54,7 @@ describe('Dashboard', () => {
     renderDashboard()
     const smith = await screen.findByRole('link', { name: /Smith wedding/ })
     expect(smith.querySelector('img')).toHaveAttribute('src', '/img/p1/s')
+    expect(smith.querySelector('img')).toHaveAttribute('srcset', '/img/p1/s 267w, /img/p1/t 533w, /img/p1/m 1067w')
     expect(smith).toHaveTextContent('12 photos')
     const portraits = screen.getByRole('link', { name: /Portraits/ })
     expect(portraits.querySelector('img')).toBeNull()

@@ -2,6 +2,7 @@ import { ApiError, api } from '../api/client'
 import type { Photo, SizeName } from '../api/types'
 import { FatalError, uploadToDrive } from './driveUpload'
 import type { DriveUploadOptions } from './driveUpload'
+import { SIZES } from '../shared/photoSizes'
 import { makeCopies } from './resize'
 
 // Everything a failed upload has already done, so Retry can pick up where it stopped.
@@ -63,7 +64,7 @@ export async function uploadPhoto(
     opts.onRegistered?.()
   }
 
-  // Original is ~90% of the work; the three copies and confirmation are the rest.
+  // Original is ~90% of the work; the copies and confirmation are the rest.
   const sendOriginal = () => {
     const resume = state.driveStarted === true
     state.driveStarted = true
@@ -88,7 +89,7 @@ export async function uploadPhoto(
   }
   const photoId = state.photoId!
   state.stored ??= []
-  for (const size of ['s', 'm', 'l'] as SizeName[]) {
+  for (const size of Object.keys(SIZES) as SizeName[]) {
     if (state.stored.includes(size)) continue
     await withRetries(() => api.putSize(photoId, size, copies[size]), attempts, retryDelayMs)
     state.stored.push(size)

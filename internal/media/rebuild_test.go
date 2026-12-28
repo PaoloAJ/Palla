@@ -212,7 +212,7 @@ func TestRebuildWritesAllSizes(t *testing.T) {
 	if row.TakenAt == nil || !row.TakenAt.Equal(want) {
 		t.Errorf("portrait taken_at = %v, want %v", row.TakenAt, want)
 	}
-	for size, wantWH := range map[media.Size][2]int{media.Small: {267, 400}, media.Medium: {1067, 1600}, media.Large: {1707, 2560}} {
+	for size, wantWH := range map[media.Size][2]int{media.Small: {267, 400}, media.Tile: {533, 800}, media.Medium: {1067, 1600}, media.Large: {1707, 2560}} {
 		img := decodeCopy(t, f.store, portrait, size)
 		b := img.Bounds()
 		if b.Dx() != wantWH[0] || b.Dy() != wantWH[1] {

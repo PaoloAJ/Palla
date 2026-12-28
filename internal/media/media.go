@@ -20,12 +20,13 @@ type Size string
 
 const (
 	Small  Size = "s"
+	Tile   Size = "t"
 	Medium Size = "m"
 	Large  Size = "l"
 )
 
 // Sizes lists every rendition stored for a photo.
-var Sizes = []Size{Small, Medium, Large}
+var Sizes = []Size{Small, Tile, Medium, Large}
 
 var (
 	ErrBadSize = errors.New("media: unknown size")
@@ -94,9 +95,15 @@ func (s *Store) Write(galleryID, photoID uuid.UUID, size Size, r io.Reader) erro
 	return nil
 }
 
-// Open opens the given rendition; a missing file yields os.ErrNotExist.
+// Open opens the given rendition; a missing file yields os.ErrNotExist. Photos
+// uploaded before the tile copy existed have none until a rebuild, so the
+// medium one stands in for it.
 func (s *Store) Open(galleryID, photoID uuid.UUID, size Size) (*os.File, error) {
-	return os.Open(s.Path(galleryID, photoID, size))
+	f, err := os.Open(s.Path(galleryID, photoID, size))
+	if size == Tile && errors.Is(err, os.ErrNotExist) {
+		return os.Open(s.Path(galleryID, photoID, Medium))
+	}
+	return f, err
 }
 
 // HasAll reports whether every rendition of the photo exists.

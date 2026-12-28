@@ -29,9 +29,29 @@ func TestFitMatchesBrowser(t *testing.T) {
 }
 
 func TestLongEdge(t *testing.T) {
-	for sz, want := range map[Size]int{Small: 400, Medium: 1600, Large: 2560} {
+	for sz, want := range map[Size]int{Small: 400, Tile: 800, Medium: 1600, Large: 2560} {
 		if got := LongEdge(sz); got != want {
 			t.Errorf("LongEdge(%s) = %d, want %d", sz, got, want)
+		}
+	}
+}
+
+// The large copy is compressed more lightly, as in the browser's resize.ts.
+func TestEncodeJPEGQuality(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for i := range img.Pix {
+		img.Pix[i] = uint8(i * 37 % 251)
+	}
+	for sz, quality := range map[Size]int{Small: 82, Tile: 82, Medium: 82, Large: 90} {
+		var got, want bytes.Buffer
+		if err := EncodeJPEG(&got, img, sz); err != nil {
+			t.Fatal(err)
+		}
+		if err := jpeg.Encode(&want, img, &jpeg.Options{Quality: quality}); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got.Bytes(), want.Bytes()) {
+			t.Errorf("%s is not encoded at quality %d", sz, quality)
 		}
 	}
 }
@@ -183,7 +203,7 @@ func TestRenderPNGAlphaIsWhite(t *testing.T) {
 	}
 	// Through a JPEG round trip, as stored.
 	var buf bytes.Buffer
-	if err := EncodeJPEG(&buf, out); err != nil {
+	if err := EncodeJPEG(&buf, out, Small); err != nil {
 		t.Fatal(err)
 	}
 	dec, err := jpeg.Decode(&buf)
@@ -200,19 +220,5 @@ func TestRenderNeverUpscales(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 30, 20))
 	if b := Render(img, 400).Bounds(); b.Dx() != 30 || b.Dy() != 20 {
 		t.Errorf("rendered %v, want 30x20", b)
-	}
-}
-
-func TestEncodeJPEG(t *testing.T) {
-	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
-	var buf bytes.Buffer
-	if err := EncodeJPEG(&buf, img); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.HasPrefix(buf.Bytes(), jpegMagic) {
-		t.Error("not a JPEG")
-	}
-	if JPEGQuality != 82 {
-		t.Errorf("JPEGQuality = %d, want 82", JPEGQuality)
 	}
 }

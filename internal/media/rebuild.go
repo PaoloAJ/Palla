@@ -109,7 +109,7 @@ func (r *Rebuilder) rebuild(ctx context.Context, p db.ListPhotosForRebuildRow) e
 	var buf bytes.Buffer
 	for _, size := range Sizes {
 		buf.Reset()
-		if err := EncodeJPEG(&buf, copies[size]); err != nil {
+		if err := EncodeJPEG(&buf, copies[size], size); err != nil {
 			return fmt.Errorf("encode %s: %w", size, err)
 		}
 		if err := r.Store.Write(p.GalleryID, p.ID, size, &buf); err != nil {
