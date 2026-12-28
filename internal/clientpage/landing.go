@@ -3,6 +3,7 @@ package clientpage
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -13,6 +14,24 @@ type landing struct {
 	SignedIn bool
 	Source   string
 	Contact  string
+	// StorageLimit is in bytes; zero when there is none.
+	StorageLimit int64
+}
+
+// photoCopies is roughly what the web copies of one photo take. Batches of
+// real camera photos averaged from 0.7 to 1.3 MB.
+const photoCopies = 1_250_000
+
+// LimitGB is the storage limit in GB.
+func (l landing) LimitGB() int64 { return l.StorageLimit / 1_000_000_000 }
+
+// LimitPhotos is about how many photos fit in it, as "4,000".
+func (l landing) LimitPhotos() string {
+	s := strconv.FormatInt(l.StorageLimit/photoCopies, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }
 
 // sample is a photo in the landing page's sample gallery. Each is in
@@ -80,5 +99,5 @@ func (l landing) Srcset(name string, widths ...int) (string, error) {
 // to their galleries where everyone else gets the sign-in links.
 func (p *Pages) Home(w http.ResponseWriter, r *http.Request, signedIn bool) {
 	p.send(w, r, "landing", "landing", http.StatusOK, "private, no-cache",
-		landing{Assets: p.Landing, Site: p.publicURL, SignedIn: signedIn, Source: p.Source, Contact: p.Contact})
+		landing{Assets: p.Landing, Site: p.publicURL, SignedIn: signedIn, Source: p.Source, Contact: p.Contact, StorageLimit: p.StorageLimit})
 }

@@ -144,6 +144,7 @@ func serve() error {
 	}
 	pages.Contact = cfg.ContactEmail
 	pages.Source = cfg.SourceURL
+	pages.StorageLimit = cfg.StorageLimit
 	pages.Landing = landing
 
 	srv := &http.Server{
