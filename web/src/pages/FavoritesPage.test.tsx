@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { hasNewPicks } from '../lib/seenPicks'
 import FavoritesPage from './FavoritesPage'
 import GalleryLayout from './GalleryLayout'
 
@@ -9,15 +8,15 @@ const photos = ['p1', 'p2', 'p3'].map((id, i) => ({
   id, filename: `IMG_${i + 1}.JPG`, width: 3000, height: i === 1 ? 4500 : 2000, takenAt: null, position: i + 1, status: 'ready',
 }))
 
-function stub(visitors: unknown[]) {
+function stub(visitors: unknown[], lastPickAt: string | null = '2026-12-03T00:00:00Z') {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) =>
       url === '/api/galleries/g1/favorites'
-        ? new Response(JSON.stringify({ visitors, lastPickAt: '2026-12-03T00:00:00Z' }), { status: 200 })
+        ? new Response(JSON.stringify({ visitors, lastPickAt }), { status: 200 })
         : new Response(
             JSON.stringify({
-              gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: 0, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null },
+              gallery: { id: 'g1', slug: 's', title: 'Smith wedding', createdAt: '', photoCount: 0, coverPhotoId: null, hasPassword: false, downloads: true, expiresAt: null, pickerCount: 0, lastPickAt: null, newPicks: false },
               photos,
             }),
             { status: 200 },
@@ -154,11 +153,20 @@ describe('FavoritesPage', () => {
     expect(writeText).toHaveBeenCalledWith('IMG_1, IMG_2, IMG_3')
   })
 
-  it('remembers that these picks have been seen', async () => {
+  it('tells the server which picks have been seen', async () => {
     stub([{ email: 'a@x.com', since: '2026-12-01T00:00:00Z', photos: [pick(1)] }])
     renderPage()
     await screen.findByText('a@x.com')
-    expect(hasNewPicks('g1', '2026-12-03T00:00:00Z')).toBe(false)
-    expect(hasNewPicks('g1', '2026-12-03T00:00:01Z')).toBe(true)
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/galleries/g1/favorites/seen',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ lastPickAt: '2026-12-03T00:00:00Z' }) }),
+    )
+  })
+
+  it('has nothing to tell the server while nobody has picked', async () => {
+    stub([], null)
+    renderPage()
+    await screen.findByText(/^No favorites yet\./)
+    expect(fetch).not.toHaveBeenCalledWith('/api/galleries/g1/favorites/seen', expect.anything())
   })
 })

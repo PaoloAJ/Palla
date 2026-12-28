@@ -83,6 +83,7 @@ func New(d Deps) http.Handler {
 	api.DELETE("/galleries/:id", d.deleteGallery)
 	api.POST("/galleries/:id/link", d.newGalleryLink)
 	api.GET("/galleries/:id/favorites", d.galleryFavorites)
+	api.POST("/galleries/:id/favorites/seen", d.markPicksSeen)
 	api.POST("/galleries/:id/photos", d.registerPhoto)
 	api.PUT("/photos/:id/sizes/:size", d.putSize)
 	api.POST("/photos/:id/complete", d.completePhoto)

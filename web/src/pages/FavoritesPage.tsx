@@ -5,7 +5,6 @@ import { api, errorCode } from '../api/client'
 import type { VisitorPicks } from '../api/types'
 import ErrorMessage from '../components/ErrorMessage'
 import { copyNames, withoutExtension } from '../lib/filenames'
-import { markPicksSeen } from '../lib/seenPicks'
 import { useCopy } from '../lib/useCopy'
 import { photos as photoCount } from '../lib/wording'
 import { photoSrcset } from '../shared/photoSizes'
@@ -35,7 +34,8 @@ export default function FavoritesPage() {
     api.galleryFavorites(gallery.id).then(
       (res) => {
         setVisitors(res.visitors)
-        markPicksSeen(gallery.id, res.lastPickAt)
+        // If this fails, the gallery list goes on saying there are new picks.
+        if (res.lastPickAt) api.markPicksSeen(gallery.id, res.lastPickAt).catch(() => {})
       },
       (err) => setError(errorCode(err)),
     )

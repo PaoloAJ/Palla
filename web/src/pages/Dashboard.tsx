@@ -5,7 +5,6 @@ import { api, errorCode } from '../api/client'
 import type { Gallery } from '../api/types'
 import ErrorMessage from '../components/ErrorMessage'
 import { isExpired, lastOpenDayName } from '../lib/expiry'
-import { hasNewPicks } from '../lib/seenPicks'
 import { usePhone } from '../lib/usePhone'
 import { people, photos } from '../lib/wording'
 import { photoSrcset } from '../shared/photoSizes'
@@ -116,7 +115,7 @@ export default function Dashboard() {
                 )}
                 <span className="cover-title">{g.title}</span>
                 <span className="cover-count">{summary(g, phone)}</span>
-                {hasNewPicks(g.id, g.lastPickAt) && <span className="cover-new">New picks</span>}
+                {g.newPicks && <span className="cover-new">New picks</span>}
               </Link>
             </li>
           ))}

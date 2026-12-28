@@ -35,6 +35,8 @@ type galleryJSON struct {
 	// LastPickAt when the latest was picked; null when there are none.
 	PickerCount int64      `json:"pickerCount"`
 	LastPickAt  *time.Time `json:"lastPickAt"`
+	// NewPicks is whether any were made since the owner last saw them.
+	NewPicks bool `json:"newPicks"`
 }
 
 type photoJSON struct {
@@ -53,6 +55,7 @@ func toGallery(g db.Gallery, photoCount int64, cover *uuid.UUID, picks db.Galler
 	if picks.Pickers > 0 {
 		t := picks.LastPickAt.UTC()
 		out.LastPickAt = &t
+		out.NewPicks = g.PicksSeenAt == nil || t.After(*g.PicksSeenAt)
 	}
 	if g.ExpiresAt != nil {
 		t := g.ExpiresAt.UTC()
@@ -124,7 +127,7 @@ func (d Deps) listGalleries(c *gin.Context) {
 	out := make([]galleryJSON, 0, len(rows))
 	for _, r := range rows {
 		g := db.Gallery{ID: r.ID, Slug: r.Slug, Title: r.Title, CreatedAt: r.CreatedAt,
-			PasswordHash: r.PasswordHash, Downloads: r.Downloads, ExpiresAt: r.ExpiresAt}
+			PasswordHash: r.PasswordHash, Downloads: r.Downloads, ExpiresAt: r.ExpiresAt, PicksSeenAt: r.PicksSeenAt}
 		out = append(out, toGallery(g, r.PhotoCount, r.CoverID, db.GalleryPicksRow{Pickers: r.Pickers, LastPickAt: r.LastPickAt}))
 	}
 	c.JSON(http.StatusOK, gin.H{"galleries": out})
@@ -264,6 +267,30 @@ func (d Deps) galleryFavorites(c *gin.Context) {
 		out = append(out, visitorPicksJSON{Email: v.Email, Since: v.Since.UTC(), Photos: photos})
 	}
 	c.JSON(http.StatusOK, gin.H{"visitors": out, "lastPickAt": last})
+}
+
+// markPicksSeen serves POST /api/galleries/:id/favorites/seen: the owner has
+// seen the picks up to lastPickAt, the moment galleryFavorites answered with.
+func (d Deps) markPicksSeen(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		LastPickAt time.Time `json:"lastPickAt"`
+	}
+	if !bindJSON(c, &req, maxJSONBody) {
+		return
+	}
+	if req.LastPickAt.IsZero() {
+		abortJSON(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	if err := d.Galleries.MarkPicksSeen(c.Request.Context(), currentUser(c), id, req.LastPickAt); err != nil {
+		localError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (d Deps) registerPhoto(c *gin.Context) {
