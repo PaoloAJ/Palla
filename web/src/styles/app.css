@@ -511,6 +511,7 @@ a.button:hover {
 
 .settings {
   max-width: 44rem;
+  margin-inline: auto;
 }
 
 .settings .page-title {
