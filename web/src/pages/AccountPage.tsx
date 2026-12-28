@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, errorCode } from '../api/client'
+import type { Me } from '../api/types'
 import AppHeader from '../components/AppHeader'
 import ErrorMessage from '../components/ErrorMessage'
 import SettingsRow from '../components/SettingsRow'
+import { storageUsed } from '../lib/wording'
 
 export default function AccountPage() {
   const navigate = useNavigate()
   const [email, setEmail] = useState<string | null>(null)
+  const [storage, setStorage] = useState<Me['storage']>()
   const [loadFailed, setLoadFailed] = useState(false)
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
@@ -16,7 +19,11 @@ export default function AccountPage() {
 
   useEffect(() => {
     api.me().then(
-      (me) => (me ? setEmail(me.email) : setError('unauthenticated')),
+      (me) => {
+        if (!me) return setError('unauthenticated')
+        setEmail(me.email)
+        setStorage(me.storage)
+      },
       () => setLoadFailed(true),
     )
   }, [])
@@ -71,6 +78,12 @@ export default function AccountPage() {
                 </button>
               }
             />
+            {storage && (
+              <SettingsRow
+                label="Storage"
+                value={`${storageUsed(storage)}. Your originals are in your Google Drive and don't count.`}
+              />
+            )}
             <SettingsRow
               label="Privacy"
               value="What Palla keeps, and why"

@@ -18,7 +18,7 @@ import (
 )
 
 // maxSizeBody caps one web-sized copy upload.
-const maxSizeBody = 15 << 20
+const maxSizeBody = gallery.MaxCopyBytes
 
 type galleryJSON struct {
 	ID         string    `json:"id"`
@@ -94,6 +94,8 @@ func galleryError(c *gin.Context, err error, fallbackStatus int, fallbackCode st
 		abortJSON(c, http.StatusConflict, "upload_incomplete")
 	case errors.Is(err, google.ErrStorageFull):
 		abortJSON(c, http.StatusInsufficientStorage, "storage_full")
+	case errors.Is(err, gallery.ErrStorageLimit):
+		abortJSON(c, http.StatusForbidden, "storage_limit")
 	case errors.Is(err, media.ErrNoSpace):
 		// Only whoever runs the server can fix this one.
 		slog.Error("upload refused: disk almost full", "err", err)
@@ -311,11 +313,14 @@ func (d Deps) registerPhoto(c *gin.Context) {
 		Width    int32   `json:"width"`
 		Height   int32   `json:"height"`
 		TakenAt  *string `json:"takenAt"`
+		// CopyBytes lets a photo that won't fit be refused before its original
+		// goes to Drive.
+		CopyBytes int64 `json:"copyBytes"`
 	}
 	if !bindJSON(c, &req, maxJSONBody) {
 		return
 	}
-	in := gallery.PhotoInput{Filename: req.Filename, Mime: req.Mime, Bytes: req.Bytes, Width: req.Width, Height: req.Height}
+	in := gallery.PhotoInput{Filename: req.Filename, Mime: req.Mime, Bytes: req.Bytes, Width: req.Width, Height: req.Height, CopyBytes: req.CopyBytes}
 	if req.TakenAt != nil {
 		t, err := time.Parse(time.RFC3339, *req.TakenAt)
 		if err != nil {

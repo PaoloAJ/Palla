@@ -107,16 +107,18 @@ func (r *Rebuilder) rebuild(ctx context.Context, p db.ListPhotosForRebuildRow) e
 	w, h := uprightSize(orig.Image, orig.Orientation) // within int32: Decode caps the pixel count
 	copies := Copies(orig.Image, orig.Orientation)
 	var buf bytes.Buffer
+	var total int64
 	for _, size := range Sizes {
 		buf.Reset()
 		if err := EncodeJPEG(&buf, copies[size], size, orig.Profile); err != nil {
 			return fmt.Errorf("encode %s: %w", size, err)
 		}
+		total += int64(buf.Len())
 		if err := r.Store.Write(p.GalleryID, p.ID, size, &buf); err != nil {
 			return fmt.Errorf("write %s: %w", size, err)
 		}
 	}
 	return r.Q.UpdatePhotoShape(ctx, db.UpdatePhotoShapeParams{
-		ID: p.ID, Width: int32(w), Height: int32(h), TakenAt: orig.TakenAt,
+		ID: p.ID, Width: int32(w), Height: int32(h), TakenAt: orig.TakenAt, CopyBytes: total,
 	})
 }

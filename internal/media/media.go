@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -83,44 +84,95 @@ func (s *Store) Path(galleryID, photoID uuid.UUID, size Size) string {
 // magic bytes. It is written to a temp file and renamed into place, so readers
 // never see a partial file and no temp file survives an error.
 func (s *Store) Write(galleryID, photoID uuid.UUID, size Size, r io.Reader) error {
+	c, err := s.Stage(galleryID, photoID, size, r)
+	if err != nil {
+		return err
+	}
+	defer c.Discard()
+	return c.Commit()
+}
+
+// Staged is a rendition written to disk but not yet in place.
+type Staged struct {
+	// Bytes is its size.
+	Bytes     int64
+	tmp, dest string
+}
+
+// Commit puts the rendition in place, over any earlier one.
+func (c *Staged) Commit() error {
+	if err := os.Rename(c.tmp, c.dest); err != nil {
+		return fmt.Errorf("media: rename: %w", err)
+	}
+	return nil
+}
+
+// Discard removes a rendition that wasn't committed; otherwise it does nothing.
+func (c *Staged) Discard() { os.Remove(c.tmp) }
+
+// Stage is the first half of Write: it checks r and stores it in a temp file.
+// The caller must Discard the result, and Commit it first to keep it.
+func (s *Store) Stage(galleryID, photoID uuid.UUID, size Size, r io.Reader) (staged *Staged, err error) {
 	br := bufio.NewReader(r)
 	head, err := br.Peek(len(jpegMagic))
 	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("media: read header: %w", err)
+		return nil, fmt.Errorf("media: read header: %w", err)
 	}
 	if !bytes.Equal(head, jpegMagic) {
-		return ErrNotJPEG
+		return nil, ErrNotJPEG
 	}
 	if err := s.CheckSpace(); err != nil {
-		return err
+		return nil, err
 	}
 
 	dest := s.Path(galleryID, photoID, size)
 	dir := filepath.Dir(dest)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return fmt.Errorf("media: create dir: %w", err)
+		return nil, fmt.Errorf("media: create dir: %w", err)
 	}
 	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
-		return fmt.Errorf("media: create temp: %w", err)
+		return nil, fmt.Errorf("media: create temp: %w", err)
 	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	defer func() {
+		if err != nil {
+			os.Remove(tmp.Name())
+		}
+	}()
 
-	if _, err := io.Copy(tmp, br); err != nil {
+	n, err := io.Copy(tmp, br)
+	if err != nil {
 		tmp.Close()
-		return fmt.Errorf("media: write: %w", err)
+		return nil, fmt.Errorf("media: write: %w", err)
 	}
 	if err := tmp.Chmod(0o640); err != nil {
 		tmp.Close()
-		return fmt.Errorf("media: chmod: %w", err)
+		return nil, fmt.Errorf("media: chmod: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("media: close: %w", err)
+		return nil, fmt.Errorf("media: close: %w", err)
 	}
-	if err := os.Rename(tmp.Name(), dest); err != nil {
-		return fmt.Errorf("media: rename: %w", err)
+	return &Staged{Bytes: n, tmp: tmp.Name(), dest: dest}, nil
+}
+
+// PhotoBytes is the disk space of a photo's renditions, leaving out those
+// named in except.
+func (s *Store) PhotoBytes(galleryID, photoID uuid.UUID, except ...Size) (int64, error) {
+	var total int64
+	for _, sz := range Sizes {
+		if slices.Contains(except, sz) {
+			continue
+		}
+		info, err := os.Stat(s.Path(galleryID, photoID, sz))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		total += info.Size()
 	}
-	return nil
+	return total, nil
 }
 
 // Open opens the given rendition; a missing file yields os.ErrNotExist. Photos

@@ -157,6 +157,14 @@ type meResponse struct {
 	ID    string `json:"id"`
 	Email string `json:"email"`
 	Name  string `json:"name"`
+	// Storage is the disk space of their web copies.
+	Storage *storageJSON `json:"storage,omitempty"`
+}
+
+type storageJSON struct {
+	Used int64 `json:"used"`
+	// Limit is 0 when there is none.
+	Limit int64 `json:"limit"`
 }
 
 func (d Deps) me(c *gin.Context) {
@@ -166,7 +174,17 @@ func (d Deps) me(c *gin.Context) {
 		abortJSON(c, http.StatusInternalServerError, "internal")
 		return
 	}
-	c.JSON(http.StatusOK, meResponse{ID: u.ID.String(), Email: u.Email, Name: u.Name})
+	me := meResponse{ID: u.ID.String(), Email: u.Email, Name: u.Name}
+	if d.Galleries != nil {
+		st, err := d.Galleries.Storage(c.Request.Context(), u.ID)
+		if err != nil {
+			slog.Error("storage used", "err", err)
+			abortJSON(c, http.StatusInternalServerError, "internal")
+			return
+		}
+		me.Storage = &storageJSON{Used: st.Used, Limit: st.Limit}
+	}
+	c.JSON(http.StatusOK, me)
 }
 
 func (d Deps) logout(c *gin.Context) {

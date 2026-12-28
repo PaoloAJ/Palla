@@ -23,9 +23,10 @@ Snapshot of where the project stands on 2026-12-28. It's for whoever picks the w
 | License | AGPL, version 3 | PR #16 (`2300cd3`) |
 | New picks | Seen on one device, seen on all of them | PR #17 (`5d6ffa7`) |
 | Gallery landing | The landing page is a gallery to try; new README | PR #18 (`0b24a68`) |
-| M4 and M5 review | Read against their plans and tested for edge cases; fixes for what it found | The PR that adds this line |
+| M4 and M5 review | Read against their plans and tested for edge cases; fixes for what it found | PR #19 (`9151185`) |
+| Storage limit | Open sign-ups, with 5 GB of web copies per photographer | The PR that adds this line |
 
-**Next:** the checks from [first-deploy.md](first-deploy.md) that need real use (a phone on cellular data, a missing original, a restored backup), and deciding who may sign up (below).
+**Next:** the checks from [first-deploy.md](first-deploy.md) that need real use (a phone on cellular data, a missing original, a restored backup).
 
 ## How work gets merged
 
@@ -80,6 +81,7 @@ Snapshot of where the project stands on 2026-12-28. It's for whoever picks the w
 - **Gallery passwords:** 4–128 characters and not trimmed. The owner is never asked for the password.
 
 **Accounts**
+- **Open sign-ups:** anyone with a Google account can use Palla, with a storage limit each (`STORAGE_LIMIT_GB`). The server's owner is exempt (`UNLIMITED_EMAILS`).
 - **Deleting an account** requires typing the account's email.
 
 **Deploy**
@@ -89,7 +91,6 @@ Snapshot of where the project stands on 2026-12-28. It's for whoever picks the w
 
 **M5**
 - Finish the real-use checks in [first-deploy.md](first-deploy.md).
-- **Sign-ups:** the architecture leaves public sign-ups out of v1, but anyone with a Google account can sign in. Decide between a list of allowed people and a limit per person.
 
 **Left as is after the M4 and M5 review**
 - **Re-check job:** 50 or more missing photos Google won't answer for can hold up other photographers' re-checks.

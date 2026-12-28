@@ -638,7 +638,7 @@ func TestPrivacyPage(t *testing.T) {
 	}
 	p.Contact = "hello@palla.example"
 	body := get()
-	for _, want := range []string{"Limited Use requirements", `<a class="wordmark" href="/">Palla</a>`, `href="mailto:hello@palla.example"`, "address below"} {
+	for _, want := range []string{"Limited Use requirements", "<strong>Palla can only see and manage the files and folders it creates there.</strong>", `<a class="wordmark" href="/">Palla</a>`, `href="mailto:hello@palla.example"`, "address below"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}

@@ -151,6 +151,8 @@ Set these in `.env.local` on your computer and in `/etc/palla/palla.env` on a se
 | `DRIVE_ROOT_NAME` | the Drive folder that holds the galleries. Default `Palla` |
 | `CONTACT_EMAIL` | optional. Shown on the landing and privacy pages |
 | `SOURCE_URL` | optional. The address of the source code, linked from the landing page. If you run a changed version for other people, link your own code here |
+| `STORAGE_LIMIT_GB` | how much space each photographer's web-sized copies may take, about 650 photos per GB. Default 5; 0 means no limit |
+| `UNLIMITED_EMAILS` | optional. Google accounts the storage limit doesn't apply to, such as your own, separated by commas |
 | `TOKEN_ENCRYPTION_KEY` | encrypts the stored Google tokens: 32 bytes, base64 |
 | `COOKIE_SIGNING_KEY` | signs the cookies: 32 bytes or more, base64 |
 | `WEB_DEV` | development only, set by `make dev-api`. Client pages load their script and styles from the Vite dev server |
@@ -176,7 +178,7 @@ Branch off `main` and open a pull request. It can be merged once four checks pas
 
 ## License
 
-Copyright (C) 2026 Paolo Villanueva.
+Copyright (C) 2026 Anilov Villanueva.
 
 Palla is free software under the [GNU Affero General Public License, version 3](LICENSE). You can run it, change it and share it. If you share a changed version, or let people use one over the internet, you have to offer them its source code under the same license.
 

@@ -449,8 +449,7 @@ func TestCompleteRejectsFileOfAnotherPhoto(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := *f.svc
-	svc.Q = db.New(sp)
+	svc := &gallery.Service{Q: db.New(sp), Tokens: f.svc.Tokens, Drive: f.svc.Drive, Media: f.svc.Media}
 	_, err = svc.Complete(ctx, f.owner.ID, b.ID, "file-1")
 	if !errors.Is(err, gallery.ErrUploadIncomplete) {
 		t.Fatalf("err = %v, want ErrUploadIncomplete", err)

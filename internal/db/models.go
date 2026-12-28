@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Favorite struct {
@@ -61,6 +62,7 @@ type Photo struct {
 	Status           string
 	CreatedAt        time.Time
 	MissingCheckedAt *time.Time
+	CopyBytes        pgtype.Int8
 }
 
 type Session struct {

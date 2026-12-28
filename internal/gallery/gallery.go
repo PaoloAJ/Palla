@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -61,6 +62,13 @@ type Service struct {
 	PasswordSlots chan struct{}
 	// PasswordWait is how long a check waits for a slot; zero means 5 s.
 	PasswordWait time.Duration
+	// StorageLimit is how many bytes of web copies each photographer may keep;
+	// zero means no limit.
+	StorageLimit int64
+	// UnlimitedEmails are the accounts, in lower case, StorageLimit doesn't
+	// apply to.
+	UnlimitedEmails []string
+	storageMu       sync.Mutex
 	// Now is the clock for settings changes; nil means time.Now.
 	Now func() time.Time
 }
