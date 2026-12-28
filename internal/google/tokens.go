@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -20,7 +21,8 @@ import (
 )
 
 // ErrReconnect means the photographer must sign in with Google again: the
-// credential is missing, marked revoked, or Google rejected the refresh token.
+// credential is missing, marked revoked or unreadable, or Google rejected the
+// refresh token.
 var ErrReconnect = errors.New("google: reconnect required")
 
 // refreshMargin is how long before expiry a cached access token is replaced.
@@ -70,8 +72,13 @@ func (t *Tokens) Access(ctx context.Context, userID uuid.UUID) (string, error) {
 
 	refresh, err := secret.Decrypt(t.Key, cred.RefreshToken)
 	if err != nil {
-		return "", fmt.Errorf("decrypt refresh token: %w", err)
+		// The key changed, or a backup was restored without it. Signing in
+		// again stores a token this key can read. The credential isn't marked
+		// revoked, so putting the old key back also fixes it.
+		slog.Error("stored google token can't be decrypted; is TOKEN_ENCRYPTION_KEY the one it was saved with?", "user", userID)
+		return "", fmt.Errorf("%w: decrypt refresh token: %w", ErrReconnect, err)
 	}
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, httpClient)
 	tok, err := t.OAuth.TokenSource(ctx, &oauth2.Token{RefreshToken: string(refresh)}).Token()
 	if err != nil {
 		var re *oauth2.RetrieveError
@@ -128,7 +135,7 @@ func (t *Tokens) Revoke(ctx context.Context, userID uuid.UUID) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		// The request error can embed the URL but not the form body.
 		return fmt.Errorf("revoke google token: %w", err)

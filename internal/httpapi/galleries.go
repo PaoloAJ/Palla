@@ -94,6 +94,12 @@ func galleryError(c *gin.Context, err error, fallbackStatus int, fallbackCode st
 		abortJSON(c, http.StatusConflict, "upload_incomplete")
 	case errors.Is(err, google.ErrStorageFull):
 		abortJSON(c, http.StatusInsufficientStorage, "storage_full")
+	case errors.Is(err, media.ErrNoSpace):
+		// Only whoever runs the server can fix this one.
+		slog.Error("upload refused: disk almost full", "err", err)
+		abortJSON(c, http.StatusInsufficientStorage, "server_full")
+	case errors.Is(err, gallery.ErrBusy):
+		refuseJSON(c, passwordBusyRetry)
 	default:
 		slog.Error("gallery request failed", "method", c.Request.Method, "path", c.FullPath(), "err", err)
 		abortJSON(c, fallbackStatus, fallbackCode)

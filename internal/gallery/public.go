@@ -17,8 +17,8 @@ import (
 
 var (
 	ErrLocked = errors.New("gallery: password required")
-	// ErrBusy means every password-check slot stayed taken for the whole wait.
-	ErrBusy = errors.New("gallery: too many password checks at once")
+	// ErrBusy means every password slot stayed taken for the whole wait.
+	ErrBusy = errors.New("gallery: too many passwords handled at once")
 )
 
 // checkPassword is secret.CheckPassword; tests count the calls.

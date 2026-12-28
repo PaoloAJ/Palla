@@ -21,8 +21,11 @@ Snapshot of where the project stands on 2026-12-28. It's for whoever picks the w
 | Sharper photos | Larger, sharper copies and picks by screen size | PR #14 (`c343cdd`) |
 | App screens | Reworked photographer's screens, clearer hearts, picks counted per gallery | PR #15 (`b1e7d6e`) |
 | License | AGPL, version 3 | PR #16 (`2300cd3`) |
+| New picks | Seen on one device, seen on all of them | PR #17 (`5d6ffa7`) |
+| Gallery landing | The landing page is a gallery to try; new README | PR #18 (`0b24a68`) |
+| M4 and M5 review | Read against their plans and tested for edge cases; fixes for what it found | The PR that adds this line |
 
-**Next:** the checks from [first-deploy.md](first-deploy.md) that need real use (a phone on cellular data, a missing original, a restored backup), then one combined review and test pass over M4 and M5, against their plans, plus edge cases. M4 was merged on green CI without a separate audit.
+**Next:** the checks from [first-deploy.md](first-deploy.md) that need real use (a phone on cellular data, a missing original, a restored backup), and deciding who may sign up (below).
 
 ## How work gets merged
 
@@ -85,10 +88,16 @@ Snapshot of where the project stands on 2026-12-28. It's for whoever picks the w
 ## Open items
 
 **M5**
-- Finish the real-use checks in [first-deploy.md](first-deploy.md), and the combined review above.
+- Finish the real-use checks in [first-deploy.md](first-deploy.md).
+- **Sign-ups:** the architecture leaves public sign-ups out of v1, but anyone with a Google account can sign in. Decide between a list of allowed people and a limit per person.
+
+**Left as is after the M4 and M5 review**
+- **Re-check job:** 50 or more missing photos Google won't answer for can hold up other photographers' re-checks.
+- **Token race:** a refresh finishing in the same instant as a new sign-in can overwrite the new token; signing in again fixes it.
+- **Jobs:** a crash in a background job restarts the server instead of being contained.
+- **Headers:** no Content-Security-Policy yet.
 
 **Deferred minors from M4** (full list in PR #7)
-- **Rebuild:** originals aren't byte-capped, only pixel-capped.
 - **Favorites:** each toggle makes one extra gallery lookup.
 - **Jobs:** they mix Go and database clocks (harmless while both run on one machine), and shutdown doesn't wait for them.
 - **Expiry boundary:** a millisecond window; a slug collision on a new link would be a 500.

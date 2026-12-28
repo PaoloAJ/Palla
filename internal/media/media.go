@@ -31,6 +31,8 @@ var Sizes = []Size{Small, Tile, Medium, Large}
 var (
 	ErrBadSize = errors.New("media: unknown size")
 	ErrNotJPEG = errors.New("media: not a JPEG")
+	// ErrNoSpace means the disk is down to Store.MinFree.
+	ErrNoSpace = errors.New("media: not enough free disk space")
 	jpegMagic  = []byte{0xFF, 0xD8, 0xFF}
 )
 
@@ -47,6 +49,29 @@ func ParseSize(s string) (Size, error) {
 // Store is a directory of {Dir}/{gallery}/{photo}/{size}.jpg files.
 type Store struct {
 	Dir string
+	// MinFree is how many bytes must stay free on Dir's disk. Below that new
+	// copies are refused, because the database usually shares the disk and
+	// stops working when it fills. Zero means no check.
+	MinFree uint64
+}
+
+// CheckSpace returns ErrNoSpace when the disk has less than MinFree left.
+func (s *Store) CheckSpace() error {
+	if s.MinFree == 0 {
+		return nil
+	}
+	// A fresh server has no media directory until the first upload.
+	if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+		return fmt.Errorf("media: create dir: %w", err)
+	}
+	free, err := freeBytes(s.Dir)
+	if err != nil {
+		return fmt.Errorf("media: free space: %w", err)
+	}
+	if free < s.MinFree {
+		return fmt.Errorf("%w: %d MB left, keeping %d MB", ErrNoSpace, free>>20, s.MinFree>>20)
+	}
+	return nil
 }
 
 // Path returns where the given rendition lives on disk.
@@ -65,6 +90,9 @@ func (s *Store) Write(galleryID, photoID uuid.UUID, size Size, r io.Reader) erro
 	}
 	if !bytes.Equal(head, jpegMagic) {
 		return ErrNotJPEG
+	}
+	if err := s.CheckSpace(); err != nil {
+		return err
 	}
 
 	dest := s.Path(galleryID, photoID, size)

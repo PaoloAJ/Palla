@@ -173,12 +173,14 @@ func TestUndecryptableCacheRefreshes(t *testing.T) {
 	}
 }
 
-func TestUndecryptableRefreshTokenDoesNotRevoke(t *testing.T) {
+// After the key is lost the photographer can sign in again to fix it, but
+// putting the key back must work too.
+func TestUndecryptableRefreshTokenAsksToReconnect(t *testing.T) {
 	f := newTokenFixture(t, 200, okRefresh)
 	f.tokens.Key = bytes.Repeat([]byte{1}, 32)
 	_, err := f.tokens.Access(context.Background(), f.userID)
-	if err == nil || errors.Is(err, ErrReconnect) {
-		t.Fatalf("err = %v, want a non-reconnect error", err)
+	if !errors.Is(err, ErrReconnect) {
+		t.Fatalf("err = %v, want ErrReconnect", err)
 	}
 	if f.hits.Load() != 0 {
 		t.Error("token endpoint hit with an undecryptable refresh token")

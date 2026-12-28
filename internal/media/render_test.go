@@ -44,7 +44,7 @@ func TestEncodeJPEGQuality(t *testing.T) {
 	}
 	for sz, quality := range map[Size]int{Small: 82, Tile: 82, Medium: 82, Large: 90} {
 		var got, want bytes.Buffer
-		if err := EncodeJPEG(&got, img, sz); err != nil {
+		if err := EncodeJPEG(&got, img, sz, nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := jpeg.Encode(&want, img, &jpeg.Options{Quality: quality}); err != nil {
@@ -143,18 +143,18 @@ func TestOrientYCbCrAndOffsetBounds(t *testing.T) {
 
 func TestDecodeJPEGWithOrientation6(t *testing.T) {
 	jpg := withAPP1(tinyJPEG(t), app1(tiffEXIF(binary.BigEndian, 6, "2026:12:18 14:03:22")))
-	img, o, taken, err := Decode(bytes.NewReader(jpg), "image/jpeg")
+	orig, err := Decode(bytes.NewReader(jpg), "image/jpeg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b := img.Bounds(); b.Dx() != 4 || b.Dy() != 2 {
+	if b := orig.Image.Bounds(); b.Dx() != 4 || b.Dy() != 2 {
 		t.Errorf("decoded size %v, want the stored 4x2", b)
 	}
-	if o != 6 {
-		t.Errorf("orientation = %d, want 6", o)
+	if orig.Orientation != 6 {
+		t.Errorf("orientation = %d, want 6", orig.Orientation)
 	}
 	want := time.Date(2026, 12, 18, 14, 3, 22, 0, time.UTC)
-	if taken == nil || !taken.Equal(want) {
+	if taken := orig.TakenAt; taken == nil || !taken.Equal(want) {
 		t.Errorf("takenAt = %v, want %v", taken, want)
 	}
 }
@@ -171,39 +171,39 @@ func transparentPNG(t testing.TB, w, h int) []byte {
 }
 
 func TestDecodePNG(t *testing.T) {
-	img, o, taken, err := Decode(bytes.NewReader(transparentPNG(t, 5, 3)), "image/png")
+	orig, err := Decode(bytes.NewReader(transparentPNG(t, 5, 3)), "image/png")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b := img.Bounds(); b.Dx() != 5 || b.Dy() != 3 || o != 1 || taken != nil {
-		t.Errorf("got %v, %d, %v", b, o, taken)
+	if b := orig.Image.Bounds(); b.Dx() != 5 || b.Dy() != 3 || orig.Orientation != 1 || orig.TakenAt != nil {
+		t.Errorf("got %v, %d, %v", b, orig.Orientation, orig.TakenAt)
 	}
 }
 
 func TestDecodeRefuses(t *testing.T) {
-	if _, _, _, err := Decode(bytes.NewReader(tinyJPEG(t)), "image/heic"); err == nil {
+	if _, err := Decode(bytes.NewReader(tinyJPEG(t)), "image/heic"); err == nil {
 		t.Error("an unsupported type decoded")
 	}
-	if _, _, _, err := Decode(bytes.NewReader([]byte("not an image")), "image/jpeg"); err == nil {
+	if _, err := Decode(bytes.NewReader([]byte("not an image")), "image/jpeg"); err == nil {
 		t.Error("garbage decoded")
 	}
-	if _, _, _, err := Decode(bytes.NewReader(transparentPNG(t, 2, 2)), "image/jpeg"); err == nil {
+	if _, err := Decode(bytes.NewReader(transparentPNG(t, 2, 2)), "image/jpeg"); err == nil {
 		t.Error("a PNG decoded as a JPEG")
 	}
 }
 
 func TestRenderPNGAlphaIsWhite(t *testing.T) {
-	img, _, _, err := Decode(bytes.NewReader(transparentPNG(t, 40, 20)), "image/png")
+	orig, err := Decode(bytes.NewReader(transparentPNG(t, 40, 20)), "image/png")
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := Render(img, 10)
+	out := Render(orig.Image, 10)
 	if b := out.Bounds(); b.Dx() != 10 || b.Dy() != 5 {
 		t.Fatalf("rendered %v, want 10x5", b)
 	}
 	// Through a JPEG round trip, as stored.
 	var buf bytes.Buffer
-	if err := EncodeJPEG(&buf, out, Small); err != nil {
+	if err := EncodeJPEG(&buf, out, Small, nil); err != nil {
 		t.Fatal(err)
 	}
 	dec, err := jpeg.Decode(&buf)

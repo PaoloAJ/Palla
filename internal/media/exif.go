@@ -39,16 +39,28 @@ func ReadEXIF(jpeg []byte) (orientation int, takenAt *time.Time) {
 	return o, taken
 }
 
-// findExif walks the JPEG segments before the image data and returns the
-// TIFF block of the first APP1 Exif segment, or nil.
-func findExif(b []byte) []byte {
+// findExif returns the TIFF block of a JPEG's first APP1 Exif segment, or nil.
+func findExif(b []byte) (tiff []byte) {
+	jpegSegments(b, func(marker byte, seg []byte) bool {
+		if marker == 0xE1 && bytes.HasPrefix(seg, exifHeader) {
+			tiff = seg[len(exifHeader):]
+			return false
+		}
+		return true
+	})
+	return tiff
+}
+
+// jpegSegments calls visit with each JPEG segment before the image data, until
+// visit returns false or the file stops making sense.
+func jpegSegments(b []byte, visit func(marker byte, seg []byte) bool) {
 	if len(b) < 2 || b[0] != 0xFF || b[1] != 0xD8 {
-		return nil
+		return
 	}
 	pos := 2
 	for pos+1 < len(b) {
 		if b[pos] != 0xFF {
-			return nil
+			return
 		}
 		marker := b[pos+1]
 		switch {
@@ -59,22 +71,20 @@ func findExif(b []byte) []byte {
 			pos += 2
 			continue
 		case marker == 0xD9 || marker == 0xDA: // end of image, start of scan
-			return nil
+			return
 		}
 		if pos+4 > len(b) {
-			return nil
+			return
 		}
 		n := int(binary.BigEndian.Uint16(b[pos+2:]))
 		if n < 2 || pos+2+n > len(b) {
-			return nil
+			return
 		}
-		seg := b[pos+4 : pos+2+n]
-		if marker == 0xE1 && bytes.HasPrefix(seg, exifHeader) {
-			return seg[len(exifHeader):]
+		if !visit(marker, b[pos+4:pos+2+n]) {
+			return
 		}
 		pos += 2 + n
 	}
-	return nil
 }
 
 type ifdEntry struct {

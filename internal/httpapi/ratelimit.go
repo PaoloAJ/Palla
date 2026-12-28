@@ -101,16 +101,24 @@ func (l *unlockLimiter) size() int {
 // (cloudflared and the Vite proxy both connect from localhost). Anyone else
 // could set that header to whatever they like.
 func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	if addr, err := netip.ParseAddr(host); err == nil && addr.IsLoopback() {
+	host, loopback := remoteHost(r)
+	if loopback {
 		if ip := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); ip != "" {
 			return ip
 		}
 	}
 	return host
+}
+
+// remoteHost is the address the connection comes from, and whether that is
+// this machine: only then are a proxy's headers to be believed.
+func remoteHost(r *http.Request) (host string, loopback bool) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	addr, err := netip.ParseAddr(host)
+	return host, err == nil && addr.IsLoopback()
 }
 
 // ipKey is the rate-limit key for a client IP: an IPv4 address as is, an

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -304,5 +305,23 @@ func TestSweepOrphansMissingRoot(t *testing.T) {
 	})
 	if removed != 0 || err != nil {
 		t.Errorf("got (%d, %v), want (0, nil)", removed, err)
+	}
+}
+
+func TestMinFree(t *testing.T) {
+	s := &Store{Dir: filepath.Join(t.TempDir(), "not", "there", "yet"), MinFree: 1}
+	if err := s.CheckSpace(); err != nil {
+		t.Fatalf("plenty of space: %v", err)
+	}
+	s.MinFree = math.MaxUint64
+	if err := s.CheckSpace(); !errors.Is(err, ErrNoSpace) {
+		t.Fatalf("err = %v, want ErrNoSpace", err)
+	}
+	g, p := uuid.New(), uuid.New()
+	if err := s.Write(g, p, Small, bytes.NewReader([]byte{0xFF, 0xD8, 0xFF, 0xD9})); !errors.Is(err, ErrNoSpace) {
+		t.Fatalf("write: err = %v, want ErrNoSpace", err)
+	}
+	if exists(t, s.Path(g, p, Small)) {
+		t.Error("a copy was written")
 	}
 }

@@ -42,10 +42,24 @@ var (
 	ErrTooManyPx   = errors.New("media: image has too many pixels")
 )
 
-// Decode reads a JPEG or PNG original. For a JPEG it also returns the EXIF
-// orientation and capture time (see ReadEXIF); a PNG gives (1, nil). The
-// image is returned as stored, not yet turned upright.
-func Decode(r io.Reader, mime string) (img image.Image, orientation int, takenAt *time.Time, err error) {
+// MaxOriginalBytes is the largest original Palla accepts or reads back.
+const MaxOriginalBytes = 200 << 20
+
+// Original is a decoded original.
+type Original struct {
+	// Image is as stored, not yet turned upright.
+	Image image.Image
+	// Orientation and TakenAt come from a JPEG's EXIF (see ReadEXIF); a PNG
+	// gives 1 and nil.
+	Orientation int
+	TakenAt     *time.Time
+	// Profile is the ICC color profile the pixel values are in, or nil for
+	// plain sRGB.
+	Profile []byte
+}
+
+// Decode reads a JPEG or PNG original.
+func Decode(r io.Reader, mime string) (Original, error) {
 	var decode func(io.Reader) (image.Image, error)
 	var config func(io.Reader) (image.Config, error)
 	switch mime {
@@ -54,28 +68,41 @@ func Decode(r io.Reader, mime string) (img image.Image, orientation int, takenAt
 	case "image/png":
 		decode, config = png.Decode, png.DecodeConfig
 	default:
-		return nil, 0, nil, fmt.Errorf("%w: %q", ErrUnsupported, mime)
+		return Original{}, fmt.Errorf("%w: %q", ErrUnsupported, mime)
 	}
-	data, err := io.ReadAll(r)
+	data, err := readCapped(r, MaxOriginalBytes)
 	if err != nil {
-		return nil, 0, nil, fmt.Errorf("media: read original: %w", err)
+		return Original{}, fmt.Errorf("media: read original: %w", err)
 	}
 	cfg, err := config(bytes.NewReader(data))
 	if err != nil {
-		return nil, 0, nil, fmt.Errorf("media: decode %s: %w", mime, err)
+		return Original{}, fmt.Errorf("media: decode %s: %w", mime, err)
 	}
 	if int64(cfg.Width)*int64(cfg.Height) > maxPixels {
-		return nil, 0, nil, fmt.Errorf("%w: %dx%d", ErrTooManyPx, cfg.Width, cfg.Height)
+		return Original{}, fmt.Errorf("%w: %dx%d", ErrTooManyPx, cfg.Width, cfg.Height)
 	}
-	orientation = 1
+	o := Original{Orientation: 1, Profile: readProfile(data, mime)}
 	if mime == "image/jpeg" {
-		orientation, takenAt = ReadEXIF(data)
+		o.Orientation, o.TakenAt = ReadEXIF(data)
 	}
-	img, err = decode(bytes.NewReader(data))
+	o.Image, err = decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, 0, nil, fmt.Errorf("media: decode %s: %w", mime, err)
+		return Original{}, fmt.Errorf("media: decode %s: %w", mime, err)
 	}
-	return img, orientation, takenAt, nil
+	return o, nil
+}
+
+// readCapped reads all of r, refusing more than limit bytes: the file in Drive
+// may have been replaced by a bigger one since it was uploaded.
+func readCapped(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("larger than %d bytes", limit)
+	}
+	return data, nil
 }
 
 // Orient turns a stored image upright for its EXIF orientation (1-8).
@@ -154,8 +181,21 @@ func scale(img image.Image, w, h int) image.Image {
 }
 
 // EncodeJPEG writes img as a JPEG at the browser's quality for that size.
-func EncodeJPEG(w io.Writer, img image.Image, s Size) error {
-	return jpeg.Encode(w, img, &jpeg.Options{Quality: jpegQuality(s)})
+// profile is the ICC profile img's pixel values are in; nil means sRGB.
+func EncodeJPEG(w io.Writer, img image.Image, s Size, profile []byte) error {
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality(s)}); err != nil {
+		return err
+	}
+	// The encoder has no option for a profile, so its segments go in right
+	// after the two-byte start-of-image marker.
+	soi, rest := buf.Bytes()[:2], buf.Bytes()[2:]
+	for _, b := range [][]byte{soi, profileSegments(profile), rest} {
+		if _, err := w.Write(b); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Copies renders every size of a stored image, upright for its EXIF

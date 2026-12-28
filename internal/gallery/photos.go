@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	maxPhotoBytes    = 200 << 20
+	maxPhotoBytes    = media.MaxOriginalBytes
 	maxFilenameBytes = 255
 	maxDimension     = 100000
 )
@@ -71,6 +71,11 @@ func (s *Service) RegisterPhoto(ctx context.Context, ownerID, galleryID uuid.UUI
 		return db.Photo{}, "", ErrNotFound
 	}
 	if err != nil {
+		return db.Photo{}, "", err
+	}
+	// Refuse before the original goes to Drive, not after, when its copies
+	// have nowhere to go.
+	if err := s.Media.CheckSpace(); err != nil {
 		return db.Photo{}, "", err
 	}
 	token, err := s.Tokens.Access(ctx, ownerID)
