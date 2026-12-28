@@ -1,6 +1,6 @@
 # Palla — Architecture
 
-Status: milestone 4 built (hardening, jobs, media rebuild, deploy files). The first real deploy on the home server is next. This document is the source of truth for how v1 is built. Update it when a decision changes.
+Status: live since December 2026. This document is the source of truth for how v1 is built. Update it when a decision changes.
 
 ## 1. Intent
 

@@ -110,11 +110,22 @@ You need:
 
 3. **Settings:** fill in `/etc/palla/palla.env` on the server.
 4. **Tunnel:** point your hostname at Palla with cloudflared.
-5. **Deploy** from your computer. Use `ARCH=arm64` if `ssh <host> uname -m` says `aarch64`.
+5. **Photos:** put [your own](#use-your-own-photos) on the landing page.
+6. **Deploy** from your computer. Use `ARCH=arm64` if `ssh <host> uname -m` says `aarch64`.
 
    ```sh
    make deploy HOST=<host> ARCH=amd64
    ```
+
+### Use your own photos
+
+The photographs on the landing page are not free to reuse, so put your own there before other people see your copy:
+
+1. List them in `internal/clientpage/landing.go`: the name, a description, and `Wide` for a landscape photo. Each row has one landscape photo (3:2) and two portraits (2:3), and `Phone` is the order on a phone.
+2. Save each one in `web/src/landing/photos` as WebP, in every width: `NAME-800.webp`, `-1200`, `-1600` and `-2400` for a landscape photo, `NAME-400.webp`, `-600`, `-800` and `-1200` for a portrait.
+3. The closing photo (`DSC08329`, in widths 1200, 1800, 2400 and 3000), its description and the "Photographs by" line are in `internal/clientpage/templates/landing.html`. `preview.jpg` (1200 by 630) is what a shared link shows.
+
+`go test ./internal/clientpage` tells you if a file is missing.
 
 ### Updating
 
@@ -169,4 +180,4 @@ Copyright (C) 2026 Paolo Villanueva.
 
 Palla is free software under the [GNU Affero General Public License, version 3](LICENSE). You can run it, change it and share it. If you share a changed version, or let people use one over the internet, you have to offer them its source code under the same license.
 
-The photographs in `web/src/landing/photos` and `docs/images` are not part of that license. All rights to them are reserved, so use your own photos if you publish your own version: put them in `web/src/landing/photos` and list them in `internal/clientpage/landing.go`.
+The photographs in `web/src/landing/photos` and `docs/images` are not part of that license, and all rights to them are reserved. A copy of Palla you run for other people needs [your own photos](#use-your-own-photos) in their place.

@@ -102,6 +102,8 @@ systemctl status cloudflared
 
 ## 4. Deploy
 
+Running your own copy? The photographs on the landing page aren't free to reuse, so [put your own there](../README.md#use-your-own-photos) first.
+
 From the Mac (`arm64` if `ssh <host> uname -m` says `aarch64`, otherwise `amd64`):
 
 ```sh
