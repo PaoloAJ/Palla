@@ -99,6 +99,7 @@ First time? Follow [docs/first-deploy.md](docs/first-deploy.md), which also cove
 | `GOOGLE_CLIENT_ID` | OAuth client |
 | `GOOGLE_CLIENT_SECRET` | OAuth client |
 | `DRIVE_ROOT_NAME` | Drive folder name, default `Palla` (dev: `Palla (dev)`) |
+| `CONTACT_EMAIL` | optional; shown on the public privacy page |
 | `TOKEN_ENCRYPTION_KEY` | encrypts stored Google tokens |
 | `COOKIE_SIGNING_KEY` | signs session and gallery-access cookies |
 | `WEB_DEV` | dev only: `1` makes client gallery pages load their script and styles from the Vite dev server, even if `web/dist` holds an old build. `make dev-api` sets it; refused with an https `PUBLIC_URL` |

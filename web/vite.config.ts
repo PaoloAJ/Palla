@@ -9,7 +9,7 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { '/api': api, '/auth': api, '/img': api, '/dl': api, '/g/': api },
+    proxy: { '/api': api, '/auth': api, '/img': api, '/dl': api, '/g/': api, '/privacy': api },
   },
   build: {
     manifest: true,

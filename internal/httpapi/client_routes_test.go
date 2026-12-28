@@ -63,3 +63,13 @@ func TestUnknownGalleryPathsAreHTML404(t *testing.T) {
 	e.expect(t, e.do(nil, "PUT", "/g/unknownslug1/extra", nil), http.StatusNotFound, "not_found")
 	e.expect(t, e.do(nil, "GET", "/g/unknownslug1/visitor", nil), http.StatusMethodNotAllowed, "method_not_allowed")
 }
+
+func TestPrivacyIsPublic(t *testing.T) {
+	e := newEnv(t)
+	for _, method := range []string{"GET", "HEAD"} {
+		w := e.do(nil, method, "/privacy", nil)
+		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+			t.Errorf("%s /privacy = %d %s, want an HTML page", method, w.Code, w.Header().Get("Content-Type"))
+		}
+	}
+}

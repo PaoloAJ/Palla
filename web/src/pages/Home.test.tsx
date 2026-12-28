@@ -32,6 +32,13 @@ describe('Home', () => {
     expect(link).toHaveAttribute('href', '/auth/google')
   })
 
+  it('says what Palla does and links to the privacy policy when signed out', async () => {
+    mockMe(401, { error: 'unauthenticated' })
+    renderAt('/')
+    expect(await screen.findByText(/originals stay in your own Google Drive/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
+  })
+
   it('shows the signed-in photographer', async () => {
     mockMe(200, { id: 'u1', email: 'photo@example.com', name: 'Photo' })
     renderAt('/')

@@ -17,8 +17,10 @@ type Config struct {
 	GoogleClientID     string
 	GoogleClientSecret string
 	DriveRootName      string
-	TokenKey           []byte
-	CookieKey          []byte
+	// ContactEmail is shown on the privacy page; empty leaves it out.
+	ContactEmail string
+	TokenKey     []byte
+	CookieKey    []byte
 	// WebDev makes client pages load their script and styles from the Vite
 	// dev server instead of the embedded build (make dev-api sets it).
 	WebDev bool
@@ -69,6 +71,7 @@ func Load(getenv func(string) string) (Config, error) {
 		GoogleClientID:     require("GOOGLE_CLIENT_ID"),
 		GoogleClientSecret: require("GOOGLE_CLIENT_SECRET"),
 		DriveRootName:      withDefault("DRIVE_ROOT_NAME", "Palla"),
+		ContactEmail:       getenv("CONTACT_EMAIL"),
 		TokenKey:           key("TOKEN_ENCRYPTION_KEY", 32, 0),
 		CookieKey:          key("COOKIE_SIGNING_KEY", 0, 32),
 	}

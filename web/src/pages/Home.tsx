@@ -64,9 +64,14 @@ export default function Home() {
         {state.status === 'error' && <p role="alert">Couldn't reach the server.</p>}
         {state.status === 'ready' && me === null && (
           <div className="sign-in">
+            <p>
+              Palla is for photographers: upload your photos, then send clients a private gallery where they pick favorites and
+              download. The originals stay in your own Google Drive.
+            </p>
             <a className="sign-in-button" href="/auth/google">
               Sign in with Google
             </a>
+            <a href="/privacy">Privacy policy</a>
           </div>
         )}
         {me !== null && <Dashboard />}

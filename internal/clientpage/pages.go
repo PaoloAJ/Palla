@@ -42,6 +42,9 @@ type Viewer struct {
 
 // Pages renders the client gallery pages.
 type Pages struct {
+	// Contact is the address the privacy page gives for questions; empty
+	// leaves it out.
+	Contact   string
 	g         Galleries
 	assets    Assets
 	publicURL string
@@ -57,7 +60,7 @@ func New(g Galleries, assets Assets, publicURL string, now func() time.Time) (*P
 	}
 	p := &Pages{g: g, assets: assets, publicURL: strings.TrimRight(publicURL, "/"), now: now,
 		tmpl: map[string]*template.Template{}}
-	for _, name := range []string{"gallery", "locked", "notfound", "message"} {
+	for _, name := range []string{"gallery", "locked", "notfound", "message", "privacy"} {
 		t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -79,6 +82,8 @@ type page struct {
 	Tiles  []tile
 	Owner  string
 	Error  string
+	// Contact is the privacy page's address for questions.
+	Contact string
 	// Downloads offers the original files: the gallery allows downloads, or
 	// the viewer is its owner, who always may.
 	Downloads bool
@@ -150,6 +155,11 @@ func (p *Pages) NotFound(w http.ResponseWriter, r *http.Request) {
 // belongs to, and the page links back to it.
 func (p *Pages) Message(w http.ResponseWriter, r *http.Request, status int, slug, title, sentence string) {
 	p.render(w, r, "message", status, "no-store", page{Assets: p.assets, Slug: slug, Title: title, Error: sentence})
+}
+
+// Privacy renders the privacy policy, which Google requires a link to.
+func (p *Pages) Privacy(w http.ResponseWriter, r *http.Request) {
+	p.render(w, r, "privacy", http.StatusOK, "no-cache", page{Assets: p.assets, Title: "Privacy policy", Contact: p.Contact})
 }
 
 // galleryData builds the open gallery page, with the favorites of the visitor
