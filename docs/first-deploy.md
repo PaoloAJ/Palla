@@ -44,6 +44,8 @@ The host name for the commands below is then `palla`.
 
 ### Set it up
 
+If the server already runs other sites, the script leaves them, their databases and existing firewall rules alone. It does turn on a firewall that refuses incoming connections other than SSH from `LAN_CIDR`, may upgrade and restart Postgres, and turns on automatic security updates for the whole machine. To reach the server over Tailscale too, run `sudo ufw allow in on tailscale0` before the script.
+
 From the Mac, in the repo:
 
 ```sh
@@ -57,6 +59,7 @@ ssh -t <host> 'cd palla && sudo LAN_CIDR=192.168.1.0/24 scripts/server-setup.sh'
 Then edit `/etc/palla/palla.env` on the server (`sudo nano /etc/palla/palla.env`):
 
 - `PUBLIC_URL`: `https://<your hostname>`, without a trailing slash;
+- `LISTEN_ADDR`: leave it, unless something else on the server already uses port 8080 (`sudo ss -tlnp 'sport = :8080'`). Then pick a free one, such as `127.0.0.1:8090`; the deploy's health check follows it;
 - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: from step 1;
 - `TOKEN_ENCRYPTION_KEY` and `COOKIE_SIGNING_KEY`: a separate `openssl rand -base64 32` for each.
 
@@ -66,7 +69,9 @@ Save a copy of this file in a password manager, away from the backups.
 
 The domain has to be on Cloudflare first: added to the account, with its nameservers pointing there.
 
-On the server, as your normal user. `login` prints a link; open it on the Mac and pick the domain. `create` prints the tunnel ID.
+**If the server already runs a tunnel set up in the Cloudflare dashboard** (`systemctl cat cloudflared` shows `--token` or `--token-file`), use that one: open the tunnel in the dashboard, add a public hostname for Palla with the service `http://127.0.0.1:<port>` from `LISTEN_ADDR`, and skip the rest of this section. `cloudflared service install` can't add a second service next to it.
+
+Otherwise, on the server, as your normal user. `login` prints a link; open it on the Mac and pick the domain. `create` prints the tunnel ID.
 
 ```sh
 cloudflared tunnel login
@@ -77,7 +82,7 @@ sudo cp ~/palla/deploy/cloudflared.yml.example /etc/cloudflared/config.yml
 sudo nano /etc/cloudflared/config.yml
 ```
 
-Fill in the tunnel ID (twice) and the hostname, then:
+Fill in the tunnel ID (twice), the hostname, and the port if you changed `LISTEN_ADDR`, then:
 
 ```sh
 cloudflared tunnel route dns palla <your hostname>

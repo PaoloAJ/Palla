@@ -89,6 +89,35 @@ for remote_exit in 0 1; do
   if [ -n "$dir" ] && [ ! -e "$dir" ]; then ok "deploy.sh removed its directory"; else fail "deploy.sh left '$dir'"; fi
 done
 
+# The health check follows LISTEN_ADDR and only accepts palla on that port.
+health="$work/health-bin"
+mkdir -p "$health"
+cat >"$health/ss" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  *":$FAKE_PORT") echo "LISTEN 0 4096 127.0.0.1:$FAKE_PORT 0.0.0.0:* users:((\"$FAKE_OWNER\",pid=1,fd=3))" ;;
+esac
+FAKE
+cat >"$health/curl" <<'FAKE'
+#!/usr/bin/env bash
+[ "${*: -1}" = "http://127.0.0.1:$FAKE_PORT/healthz" ] && [ "${FAKE_CURL_EXIT:-0}" = 0 ]
+FAKE
+chmod +x "$health"/*
+health_case() { # health_case <description> <want exit> <env line> <port in use> <process there> [curl exit]
+  printf '%s\n' "$3" >"$work/palla.env"
+  local code=0
+  PATH="$health:$PATH" FAKE_PORT=$4 FAKE_OWNER=$5 FAKE_CURL_EXIT=${6:-0} \
+    "$root"/scripts/deploy-remote.sh --check "$work/palla.env" || code=$?
+  if [ "$code" -eq "$2" ]; then ok "health check: $1"; else fail "health check: $1 (exit $code, want $2)"; fi
+}
+health_case "custom port" 0 "LISTEN_ADDR=127.0.0.1:8090" 8090 palla
+health_case "quoted address" 0 'LISTEN_ADDR="127.0.0.1:8090"' 8090 palla
+health_case "last assignment wins" 0 $'LISTEN_ADDR=127.0.0.1:8080\nLISTEN_ADDR=127.0.0.1:8090' 8090 palla
+health_case "commented out means the default" 0 "#LISTEN_ADDR=127.0.0.1:8090" 8080 palla
+health_case "another site on the port" 1 "LISTEN_ADDR=127.0.0.1:8080" 8080 docker-proxy
+health_case "nothing on the port" 1 "LISTEN_ADDR=127.0.0.1:8090" 8080 palla
+health_case "palla answers with an error" 1 "LISTEN_ADDR=127.0.0.1:8090" 8090 palla 22
+
 # The Makefile must quote HOST so an empty one stays an argument.
 if grep -q 'deploy.sh "" ' <<<"$(make -n -C "$root" deploy HOST= 2>/dev/null)"; then ok "make deploy quotes HOST"; else fail "make deploy does not quote HOST"; fi
 
