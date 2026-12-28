@@ -1,12 +1,12 @@
 # First deploy checklist
 
-The steps for putting Palla on the home server for the first time, and the checks to do once it's up. [README](../README.md#running-in-production) covers day-to-day deploys; [architecture §10](architecture.md#10-deployment-and-operations) explains the choices.
+The steps for putting Palla on the home server for the first time, and the checks to do once it's up. [README](../README.md#updating) covers later deploys; [architecture §10](architecture.md#10-deployment-and-operations) explains the choices.
 
 The server half (setup, deploy, rollback, backup and restore, rebuild command, restart after a reboot) was rehearsed on a clean Debian 13 container on 2026-12-24. Google sign-in, the tunnel and real photos were not, so those are the steps to watch.
 
 ## 1. Google
 
-In the Google Cloud project, create a second OAuth client for production ("Palla", type Web application) with the redirect URI `https://<your hostname>/auth/google/callback`.
+In the Google Cloud project (with the Google Drive API enabled, as in the [README](../README.md#try-it-on-your-computer)), create a second OAuth client for production ("Palla", type Web application) with the redirect URI `https://<your hostname>/auth/google/callback`.
 
 On the Branding page, set:
 
@@ -70,7 +70,7 @@ Then edit `/etc/palla/palla.env` on the server (`sudo nano /etc/palla/palla.env`
 - `LISTEN_ADDR`: leave it, unless something else on the server already uses port 8080 (`sudo ss -tlnp 'sport = :8080'`). Then pick a free one, such as `127.0.0.1:8090`; the deploy's health check follows it;
 - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: from step 1;
 - `CONTACT_EMAIL`: optional, shown on the landing and privacy pages;
-- `SOURCE_URL`: optional, the public address of the source code. Leave it empty while the repository is private, or the landing page links to a 404;
+- `SOURCE_URL`: optional, the address of the source code, linked from the landing page. Leave it empty while the repository is private, or the link leads to a 404;
 - `TOKEN_ENCRYPTION_KEY` and `COOKIE_SIGNING_KEY`: a separate `openssl rand -base64 32` for each.
 
 Save a copy of this file in a password manager, away from the backups.
@@ -102,6 +102,8 @@ systemctl status cloudflared
 
 ## 4. Deploy
 
+Running your own copy? The photographs on the landing page aren't free to reuse, so [put your own there](../README.md#use-your-own-photos) first.
+
 From the Mac (`arm64` if `ssh <host> uname -m` says `aarch64`, otherwise `amd64`):
 
 ```sh
@@ -119,7 +121,7 @@ It should end with `palla is healthy`. Then open `https://<your hostname>/health
 - [ ] Restore a backup into a scratch database (below).
 - [ ] Reboot the server. The site should come back by itself.
 
-Rebuild (also run it once, without `--gallery`, if any photos were uploaded before M4):
+Rebuild. Leave out `--gallery` to do every gallery. It needs the env file, which only systemd loads, so plain `sudo -u palla` doesn't work:
 
 ```sh
 sudo systemd-run --uid=palla --gid=palla -p EnvironmentFile=/etc/palla/palla.env --pty --wait /usr/local/bin/palla media rebuild --gallery <id>

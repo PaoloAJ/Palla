@@ -7,7 +7,6 @@ import (
 	"context"
 	"embed"
 	"errors"
-	"fmt"
 	"html/template"
 	"log/slog"
 	"math"
@@ -48,8 +47,8 @@ type Pages struct {
 	// Contact is the address the privacy page gives for questions; empty
 	// leaves it out.
 	Contact string
-	// Source is where the landing page sends people who want to run Palla
-	// themselves; empty leaves the offer out.
+	// Source is the address of the source code, which the landing page links
+	// to; empty leaves the links out.
 	Source string
 	// Landing is what the landing page loads, from LoadLanding.
 	Landing   Assets
@@ -174,35 +173,6 @@ func (p *Pages) Message(w http.ResponseWriter, r *http.Request, status int, slug
 // Privacy renders the privacy policy, which Google requires a link to.
 func (p *Pages) Privacy(w http.ResponseWriter, r *http.Request) {
 	p.render(w, r, "privacy", http.StatusOK, "no-cache", page{Assets: p.assets, Title: "Privacy policy", Contact: p.Contact})
-}
-
-// landing is what the landing page's template gets.
-type landing struct {
-	Assets   Assets
-	Site     string // the site's address, without a trailing slash
-	SignedIn bool
-	Source   string
-	Contact  string
-}
-
-// Photo is the URL of one of the landing page's photos. A name that isn't in
-// the build fails the page rather than showing a broken image.
-func (l landing) Photo(name string) (string, error) {
-	if l.Assets.Dev {
-		return "/" + photoDir + name, nil
-	}
-	url, ok := l.Assets.photos[name]
-	if !ok {
-		return "", fmt.Errorf("landing photo %s is not in the web build", name)
-	}
-	return url, nil
-}
-
-// Home renders the public landing page. A signed-in photographer gets a way
-// to their galleries where everyone else gets the sign-in links.
-func (p *Pages) Home(w http.ResponseWriter, r *http.Request, signedIn bool) {
-	p.send(w, r, "landing", "landing", http.StatusOK, "private, no-cache",
-		landing{Assets: p.Landing, Site: p.publicURL, SignedIn: signedIn, Source: p.Source, Contact: p.Contact})
 }
 
 // galleryData builds the open gallery page, with the favorites of the visitor

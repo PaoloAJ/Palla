@@ -1,109 +1,178 @@
 # Palla
 
-Client photo galleries for photographers, with the originals stored in **your own Google Drive**.
+Client photo galleries for photographers, with the originals in your own Google Drive.
 
-Share a gallery link with a client. They browse a fast photo grid, pick favorites, and download full-resolution photos. You don't pay for gallery storage, because the originals live in your Drive.
+You send a client a private link. They look through the photos on whatever is in their hand and heart the ones they want. You get the filenames, ready to paste into Lightroom. The originals never leave your Drive, so there is no gallery storage to pay for.
 
-> **Status:** milestone 4 done: hardened and deployable. Next: first real deploy on the home server.
-> See [docs/architecture.md](docs/architecture.md) for the design and [docs/handoff.md](docs/handoff.md) for current progress and open items.
+![Palla's landing page, with a sample gallery to try](docs/images/landing.jpg)
 
-## What v1 does
+Try it at [palla.anilov.dev](https://palla.anilov.dev), or run your own:
+
+- [Try it on your computer](#try-it-on-your-computer), about 15 minutes, most of it in Google's console
+- [Run it on a server](#run-it-on-a-server), for galleries your clients can open
+
+## What it does
 
 **For photographers**
-- Sign in with Google and connect your Drive.
-- Create a gallery. Palla creates a matching folder in your Drive.
-- Drag photos onto the site. Originals are saved to that Drive folder.
-- Set a password, an expiry date, a cover photo, and whether downloads are allowed. When a gallery expires its link stops working for good; make a new link to share it again.
-- See which photos each client favorited, and copy the filenames into Lightroom.
+
+- Sign in with Google. Each gallery you make gets a matching folder in your Drive.
+- Drag photos in. The originals go to that folder, and the lighter copies your client sees are made in your browser.
+- Set a password, an end date, a cover, and whether downloads are allowed. Once a gallery ends, its link is gone for good; reopening it makes a new one.
+- See what each client picked and copy the filenames.
 
 **For clients**
-- Open the gallery link and enter the password if there is one.
-- Browse, favorite photos (with your email), and download single photos or the whole gallery as a zip.
 
-**Not in v1:** photos added directly in Drive don't sync back to the gallery (one-way sync), print store, payments, website builder, video, RAW/HEIC.
+- Open the link, and enter the password if there is one. There is no account to make.
+- Heart photos (with an email address, so you know whose picks they are), and download one photo or the whole gallery as a zip.
 
-## How it works (short version)
+**What it doesn't do:** photos you add straight to Drive don't show up in the gallery, and there are no prints, payments, video, RAW or HEIC. It takes JPEG and PNG.
 
-- **Originals** go straight from the photographer's browser into their Google Drive. Palla only asks for access to files it creates (`drive.file`), never the whole Drive.
-- **Web-sized copies** are made in the browser during upload and stored on the server's disk, so galleries load fast.
-- **Downloads** stream the original from Drive through the server when a client asks for it.
-- The backend is a single Go binary with the web app embedded. It runs under systemd on a Debian server at home, reachable through Cloudflare Tunnel (no open ports).
+## How it works
 
-## Stack
+- **Originals** go straight from your browser to your Google Drive. Palla asks only for access to the files it creates (`drive.file`), never the rest of your Drive.
+- **Web-sized copies** are stored on the server's disk, so galleries open fast.
+- **Downloads** stream the original from Drive through the server.
+- **The server** is one Go program with the web app inside it, and a PostgreSQL database.
 
-**Backend:** Go (Gin, pgx + sqlc, goose) · **Frontend:** React + TypeScript + Vite, embedded in the Go binary · **Data:** PostgreSQL 17 · **Infra:** systemd on Debian, Cloudflare Tunnel · Google OAuth + Drive API
+[docs/architecture.md](docs/architecture.md) has the full design and the reasons behind it.
 
-## Repository layout
+## Try it on your computer
 
-```
-docs/architecture.md   design and decisions
-docs/handoff.md        current progress, decisions and open items
-docs/first-deploy.md   checklist for the first deploy
-cmd/palla/             entry point (serve, media rebuild)
-internal/              server code: httpapi, clientpage, auth, google, gallery, media,
-                       download, account, jobs, secret, config, db (sqlc)
-db/                    migrations and SQL queries (sqlc)
-web/                   React app (dashboard, uploader), the client gallery script (web/src/client) and the landing page's styles and photos (web/src/landing)
-deploy/                systemd units, cloudflared config, env example
-scripts/               server setup, deploy, backup, and their tests
-.github/workflows/     CI
-```
+These commands are for macOS with [Homebrew](https://brew.sh). On Linux, install the same tools from your package manager. You don't need Docker.
 
-## Local development on macOS
-
-No Docker needed.
+**1. Install the tools.** Palla needs Go 1.27, Node.js and PostgreSQL 17.
 
 ```sh
-# one-time
 brew install go node postgresql@17
 brew services start postgresql@17
-createdb palla_dev
-createdb palla_test
-cp .env.local.example .env.local     # fill in the dev Google OAuth client
-
-# every day: two terminals
-make dev-api                         # API on http://localhost:8080 (WEB_DEV=1 go run ./cmd/palla serve)
-cd web && npm install && npm run dev # app on http://localhost:5173 (proxies API calls to :8080)
-
-# tests
-go test ./...
-cd web && npm test
+export PATH="$(brew --prefix postgresql@17)/bin:$PATH"   # Homebrew leaves it off your PATH
 ```
 
-Writes only work through `http://localhost:5173`: the Origin check refuses other origins, so opening the API at `http://localhost:8080` gets 403 on unlock, hearts and so on (unless you set `PUBLIC_URL=http://localhost:8080`).
+**2. Get the code and make the databases.** `palla_test` is only for the tests. Palla creates its tables when it starts.
 
-Google setup for dev: create a separate OAuth client ("Palla dev", type Web application) with the redirect URI `http://localhost:5173/auth/google/callback`. Keep the consent screen in Testing mode and add your Google account as a test user. Dev uploads go to a `Palla (dev)` folder in your Drive.
+```sh
+git clone https://github.com/PaoloAJ/Palla.git
+cd Palla
+createdb palla_dev
+createdb palla_test
+cp .env.local.example .env.local
+```
 
-## Making changes
+**3. Make a Google sign-in for it** in the [Google Cloud console](https://console.cloud.google.com/):
 
-Branch off `main` and open a pull request. `main` only accepts a merge once all four CI checks pass: web tests and build, Go tests and build (against PostgreSQL 17), generated queries up to date (`sqlc diff`), and the server script tests. After editing `db/queries` or `db/migrations`, run `make sqlc` and commit the generated code. Keep commit messages plain and imperative.
+1. Create a project, and enable the **Google Drive API** in it (APIs & Services, Library).
+2. Set up the consent screen (Google Auth Platform) for **External** users. Leave it in Testing, and add your own Google account as a test user.
+3. Create an OAuth client of the type **Web application**, with the redirect URI `http://localhost:5173/auth/google/callback`.
 
-## Running in production
+**4. Fill in `.env.local`:**
 
-First time? Follow [docs/first-deploy.md](docs/first-deploy.md), which also covers the Google client, the tunnel and what to check afterwards.
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, from the client you just made;
+- `TOKEN_ENCRYPTION_KEY` and `COOKIE_SIGNING_KEY`: run `openssl rand -base64 32` once for each.
 
-- **One-time:** copy the repo's `deploy/` and `scripts/` to the Debian server and run `sudo LAN_CIDR=192.168.1.0/24 scripts/server-setup.sh`. It installs Postgres and cloudflared, creates the `palla` user and database, installs the systemd units and the nightly backup timer, and enables the firewall. Add `BACKUP_DIR=<path>` to keep dumps somewhere other than `/var/backups/palla`. Then fill in `/etc/palla/palla.env` (see `deploy/palla.env.example`) and set up the tunnel (`deploy/cloudflared.yml.example`).
-- **Deploy** from the Mac: `scripts/deploy.sh <ssh-host> [amd64|arm64]` (or `make deploy HOST=<ssh-host> ARCH=<arch>`). It builds, takes a database backup, swaps the binary in, checks `/healthz` and rolls back to `palla.prev` if it fails.
-- **Backups** run nightly (each dump is named `palla-YYYY-MM-DD-HHMMSS.dump`, so several in one day all stay) into `/var/backups/palla` on the same disk as Postgres, which protects against bad data and mistakes, not a dead disk. Copying them off the machine is optional (see architecture §10). Keep `TOKEN_ENCRYPTION_KEY`, and the rest of `/etc/palla/palla.env`, somewhere other than the backups.
-- **After the first M4 deploy,** run `sudo systemd-run --uid=palla --gid=palla -p EnvironmentFile=/etc/palla/palla.env --pty --wait /usr/local/bin/palla media rebuild [--gallery <id>]` once. It refreshes copies, sizes and capture times of photos uploaded earlier. It needs the env file, which only systemd loads, so don't run it with plain `sudo -u palla`; it refuses to run as root, because the copies it wrote would not be readable by `palla serve`.
-- **Unit files:** `deploy.sh` doesn't refresh them. Re-run `scripts/server-setup.sh` when anything in `deploy/` changes.
+The rest already works as it is.
 
-## Configuration
+**5. Start it,** in two terminals:
 
-| Name | Purpose |
+```sh
+make dev-api                          # the server, on port 8080
+```
+
+```sh
+cd web && npm install && npm run dev  # the web app, on port 5173
+```
+
+Open <http://localhost:5173> and sign in. Your uploads go to a `Palla (dev)` folder in your Drive.
+
+**If something doesn't work**
+
+- **403 when you save, unlock or heart something:** you're on port 8080. Use `http://localhost:5173`; the server refuses changes from any other address.
+- **`redirect_uri_mismatch` from Google:** the redirect URI in the Google client has to match step 3 exactly.
+- **You have to sign in again after a week:** Google ends sign-ins after 7 days while the consent screen is in Testing.
+
+## Run it on a server
+
+You need:
+
+- a computer running Debian 13 that stays on, reachable over SSH. A small one at home is enough. Allow 1.5 GB of free memory for rebuilding the copies of very large photos;
+- a domain on Cloudflare. Palla is reached through a Cloudflare Tunnel, so you don't open any ports;
+- the tools from step 1 above on your own computer, which builds Palla and copies it over.
+
+**[docs/first-deploy.md](docs/first-deploy.md) goes through all of it, step by step.** In short:
+
+1. **Google:** make a second OAuth client with the redirect URI `https://<your hostname>/auth/google/callback`, and publish the consent screen.
+2. **Server:** copy `deploy/` and `scripts/` over and run the setup script. It installs PostgreSQL and cloudflared, creates the `palla` user and database, adds a nightly backup, and turns on a firewall that allows only SSH, only from `LAN_CIDR`. That network has to include the address you connect from, or you lock yourself out.
+
+   ```sh
+   ssh <host> mkdir -p palla
+   scp -r deploy scripts <host>:palla/
+   ssh -t <host> 'cd palla && sudo LAN_CIDR=192.168.1.0/24 scripts/server-setup.sh'
+   ```
+
+3. **Settings:** fill in `/etc/palla/palla.env` on the server.
+4. **Tunnel:** point your hostname at Palla with cloudflared.
+5. **Photos:** put [your own](#use-your-own-photos) on the landing page.
+6. **Deploy** from your computer. Use `ARCH=arm64` if `ssh <host> uname -m` says `aarch64`.
+
+   ```sh
+   make deploy HOST=<host> ARCH=amd64
+   ```
+
+### Use your own photos
+
+The photographs on the landing page are not free to reuse, so put your own there before other people see your copy:
+
+1. List them in `internal/clientpage/landing.go`: the name, a description, and `Wide` for a landscape photo. Each row has one landscape photo (3:2) and two portraits (2:3), and `Phone` is the order on a phone.
+2. Save each one in `web/src/landing/photos` as WebP, in every width: `NAME-800.webp`, `-1200`, `-1600` and `-2400` for a landscape photo, `NAME-400.webp`, `-600`, `-800` and `-1200` for a portrait.
+3. The closing photo (`DSC08329`, in widths 1200, 1800, 2400 and 3000), its description and the "Photographs by" line are in `internal/clientpage/templates/landing.html`. `preview.jpg` (1200 by 630) is what a shared link shows.
+
+`go test ./internal/clientpage` tells you if a file is missing.
+
+### Updating
+
+Pull the new version and run `make deploy` again. It backs up the database, swaps the program in, checks that it answers, and puts the old one back if it doesn't. If anything in `deploy/` changed, copy it over and run the setup script again too; it keeps your settings.
+
+### Backups
+
+- The database is dumped every night to `/var/backups/palla`, on the same disk. That covers mistakes, not a dead disk. Set `BACKUP_DIR=<path>` when you run the setup script to put the dumps somewhere else.
+- Keep a copy of `/etc/palla/palla.env` away from the backups. Without `TOKEN_ENCRYPTION_KEY`, everyone has to connect Google again.
+- The web-sized copies aren't backed up. [One command](docs/first-deploy.md#5-check-it-works) makes them again from Drive.
+
+## Settings
+
+Set these in `.env.local` on your computer and in `/etc/palla/palla.env` on a server.
+
+| Name | What it is |
 |---|---|
-| `PUBLIC_URL` | e.g. `https://gallery.example.com` (dev: `http://localhost:5173`) |
-| `LISTEN_ADDR` | default `127.0.0.1:8080` |
-| `DATABASE_URL` | Postgres connection |
-| `MEDIA_DIR` | where web-sized copies live (prod `/var/lib/palla/media`, dev `./.data/media`) |
-| `GOOGLE_CLIENT_ID` | OAuth client |
-| `GOOGLE_CLIENT_SECRET` | OAuth client |
-| `DRIVE_ROOT_NAME` | Drive folder name, default `Palla` (dev: `Palla (dev)`) |
-| `CONTACT_EMAIL` | optional; shown on the landing and privacy pages |
-| `SOURCE_URL` | optional; address of the source code. When set, the landing page offers running Palla yourself |
-| `TOKEN_ENCRYPTION_KEY` | encrypts stored Google tokens |
-| `COOKIE_SIGNING_KEY` | signs session and gallery-access cookies |
-| `WEB_DEV` | dev only: `1` makes client gallery pages load their script and styles from the Vite dev server, even if `web/dist` holds an old build. `make dev-api` sets it; refused with an https `PUBLIC_URL` |
+| `PUBLIC_URL` | the address people use, such as `https://gallery.example.com`, without a trailing slash |
+| `LISTEN_ADDR` | where the server listens. Default `127.0.0.1:8080` |
+| `DATABASE_URL` | the PostgreSQL connection |
+| `MEDIA_DIR` | where the web-sized copies are kept |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | your Google OAuth client |
+| `DRIVE_ROOT_NAME` | the Drive folder that holds the galleries. Default `Palla` |
+| `CONTACT_EMAIL` | optional. Shown on the landing and privacy pages |
+| `SOURCE_URL` | optional. The address of the source code, linked from the landing page. If you run a changed version for other people, link your own code here |
+| `TOKEN_ENCRYPTION_KEY` | encrypts the stored Google tokens: 32 bytes, base64 |
+| `COOKIE_SIGNING_KEY` | signs the cookies: 32 bytes or more, base64 |
+| `WEB_DEV` | development only, set by `make dev-api`. Client pages load their script and styles from the Vite dev server |
+
+## Working on the code
+
+**Built with:** Go (Gin, pgx, sqlc, goose), React, TypeScript and Vite, PostgreSQL 17.
+
+```
+cmd/palla/     the program: serve, media rebuild
+internal/      server code; the landing page and client galleries are in clientpage
+db/            migrations and SQL queries
+web/src/       the photographer's app, with the client gallery's script in client/
+               and the landing page's styles, script and photos in landing/
+deploy/        systemd units and example settings for a server
+scripts/       server setup, deploy, backup, and their tests
+docs/          design, first deploy, current progress
+```
+
+Run the tests with `make test`. Go tests that need a database use `palla_test`.
+
+Branch off `main` and open a pull request. It can be merged once four checks pass: the web tests and build, the Go tests and build, the generated queries, and the server scripts. After changing anything in `db/queries` or `db/migrations`, run `make sqlc` (it needs [sqlc](https://sqlc.dev) 1.31.1) and commit what it generates. [docs/handoff.md](docs/handoff.md) has the current progress and open items.
 
 ## License
 
@@ -111,4 +180,4 @@ Copyright (C) 2026 Paolo Villanueva.
 
 Palla is free software under the [GNU Affero General Public License, version 3](LICENSE). You can run it, change it and share it. If you share a changed version, or let people use one over the internet, you have to offer them its source code under the same license.
 
-The photographs in `web/src/landing/photos` are not part of that license. All rights to them are reserved, so use your own photos if you publish your own version.
+The photographs in `web/src/landing/photos` and `docs/images` are not part of that license, and all rights to them are reserved. A copy of Palla you run for other people needs [your own photos](#use-your-own-photos) in their place.

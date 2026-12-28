@@ -19,8 +19,8 @@ type Config struct {
 	DriveRootName      string
 	// ContactEmail is shown on the privacy page; empty leaves it out.
 	ContactEmail string
-	// SourceURL is where the landing page sends people who want to run Palla
-	// themselves; empty leaves that out.
+	// SourceURL is the address of the source code, which the landing page links
+	// to; empty leaves the links out.
 	SourceURL string
 	TokenKey  []byte
 	CookieKey []byte

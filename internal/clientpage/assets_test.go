@@ -133,7 +133,8 @@ func TestLoadLanding(t *testing.T) {
 		".vite/manifest.json": {Data: []byte(`{
   "src/client/main.ts": {"file": "assets/gallery-2.js", "isEntry": true},
   "src/landing/main.ts": {"file": "assets/landing-5.js", "isEntry": true, "css": ["assets/landing-5.css"]},
-  "src/landing/photos/drive-960.webp": {"file": "assets/drive-960-AAA.webp"}
+  "src/landing/photos/drive-800.webp": {"file": "assets/drive-800-AAA.webp"},
+  "src/landing/photos/drive-1200.webp": {"file": "assets/drive-1200-BBB.webp"}
 }`)},
 	}
 	got, err := LoadLanding(web)
@@ -143,8 +144,14 @@ func TestLoadLanding(t *testing.T) {
 	if got.Script != "/assets/landing-5.js" || !reflect.DeepEqual(got.Styles, []string{"/assets/landing-5.css"}) {
 		t.Errorf("LoadLanding = %+v, want the landing entry's files", got)
 	}
-	if url, err := (landing{Assets: got}).Photo("drive-960.webp"); err != nil || url != "/assets/drive-960-AAA.webp" {
+	if url, err := (landing{Assets: got}).Photo("drive-800.webp"); err != nil || url != "/assets/drive-800-AAA.webp" {
 		t.Errorf("Photo = %q, %v", url, err)
+	}
+	if set, err := (landing{Assets: got}).Srcset("drive", 800, 1200); err != nil || set != "/assets/drive-800-AAA.webp 800w, /assets/drive-1200-BBB.webp 1200w" {
+		t.Errorf("Srcset = %q, %v", set, err)
+	}
+	if _, err := (landing{Assets: got}).Srcset("drive", 800, 1600); err == nil {
+		t.Error("Srcset with a file that isn't in the build: err = nil")
 	}
 	if _, err := (landing{Assets: got}).Photo("gone.webp"); err == nil {
 		t.Error("Photo for a file that isn't in the build: err = nil")
