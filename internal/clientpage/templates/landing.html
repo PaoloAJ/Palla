@@ -73,7 +73,7 @@
 {{- if or .StorageLimit .Source}}
 <div class="wide notes">
 {{- if .StorageLimit}}
-<p>Every photographer gets room for about {{.LimitPhotos}} photos, each up to 200 MB. The {{.LimitGB}} GB limit only counts the smaller copies Palla keeps to show in your galleries. Your full-size originals go to your own Google Drive.</p>
+<p>Every photographer gets room for about {{.LimitPhotos}} photos. Each can be up to 200 MB, which is plenty: a JPEG from a 48-megapixel camera is usually under 30 MB. The {{.LimitGB}} GB limit only counts the smaller copies Palla keeps to show in your galleries. Your full-size originals go to your own Google Drive.</p>
 {{- end}}
 {{- if .Source}}
 <p>Palla is open source. <a href="{{.Source}}">Get the code and run your own from GitHub</a></p>
