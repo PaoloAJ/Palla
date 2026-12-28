@@ -70,8 +70,15 @@
 <div><dt>Full-size downloads, or none</dt><dd>One photo or the whole gallery as a zip, straight from your originals. Turn downloads off for any gallery.</dd></div>
 <div><dt>It opens well on a phone</dt><dd>One photo to a screen, and a swipe to the next. On a laptop the same link opens as a grid.</dd></div>
 </dl>
+{{- if or .StorageLimit .Source}}
+<div class="wide notes">
+{{- if .StorageLimit}}
+<p>Every photographer gets room for about {{.LimitPhotos}} photos. Each can be up to 200 MB, which is plenty: a JPEG from a 48-megapixel camera is usually under 30 MB. The {{.LimitGB}} GB limit only counts the smaller copies Palla keeps to show in your galleries. Your full-size originals go to your own Google Drive.</p>
+{{- end}}
 {{- if .Source}}
-<p class="wide source">Palla is open source. <a href="{{.Source}}">Get the code and run your own from GitHub</a></p>
+<p>Palla is open source. <a href="{{.Source}}">Get the code and run your own from GitHub</a></p>
+{{- end}}
+</div>
 {{- end}}
 <section class="closing">
 <img src="{{.Photo "DSC08329-1800.webp"}}" srcset="{{.Srcset "DSC08329" 1200 1800 2400 3000}}" sizes="(max-width: 690px) 690px, 100vw" width="3000" height="2000" alt="Lower Manhattan at night" loading="lazy">

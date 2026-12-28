@@ -273,12 +273,21 @@ button {
   color: var(--ink-2);
 }
 
-.source {
-  margin-top: calc(-1 * clamp(2.25rem, 4.5vw, 4rem));
+.facts:has(+ .notes) {
+  padding-bottom: clamp(2.25rem, 4.5vw, 4rem);
+}
+
+.notes {
+  display: grid;
+  gap: 0.75rem;
   padding-bottom: clamp(4.5rem, 9vw, 8rem);
 }
 
-.source a {
+.notes p {
+  max-width: 44rem;
+}
+
+.notes a {
   color: var(--plum);
   text-decoration: underline;
   text-underline-offset: 4px;

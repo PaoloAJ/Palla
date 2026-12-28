@@ -50,6 +50,9 @@ type Pages struct {
 	// Source is the address of the source code, which the landing page links
 	// to; empty leaves the links out.
 	Source string
+	// StorageLimit is each photographer's storage limit in bytes, which the
+	// landing page mentions; zero leaves it out.
+	StorageLimit int64
 	// Landing is what the landing page loads, from LoadLanding.
 	Landing   Assets
 	g         Galleries

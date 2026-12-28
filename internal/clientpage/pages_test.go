@@ -666,6 +666,18 @@ func TestLandingOptionalParts(t *testing.T) {
 	p.Source, p.Contact = "https://code.example/palla", "hello@palla.example"
 	mustContain(t, landingBody(t, p, false), "Palla is open source", `<a href="https://code.example/palla">GitHub</a>`,
 		`href="mailto:hello@palla.example"`)
+
+	mustNotContain(t, body, "GB limit")
+	p.StorageLimit = 5_000_000_000
+	mustContain(t, landingBody(t, p, false), "about 4,000 photos", "The 5 GB limit")
+}
+
+func TestLimitPhotos(t *testing.T) {
+	for gb, want := range map[int64]string{1: "800", 5: "4,000", 100: "80,000", 2000: "1,600,000"} {
+		if got := (landing{StorageLimit: gb * 1_000_000_000}).LimitPhotos(); got != want {
+			t.Errorf("%d GB: %s, want %s", gb, got, want)
+		}
+	}
 }
 
 // The page starts with a few photos picked, and the hearts, the count and the
