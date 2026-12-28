@@ -90,6 +90,21 @@ func TestLoadRejectsBadPublicURL(t *testing.T) {
 	}
 }
 
+func TestSourceURL(t *testing.T) {
+	env := validEnv()
+	if c, err := Load(getenv(env)); err != nil || c.SourceURL != "" {
+		t.Errorf("unset: SourceURL = %q, err = %v", c.SourceURL, err)
+	}
+	env["SOURCE_URL"] = "https://code.example.com/palla"
+	if c, err := Load(getenv(env)); err != nil || c.SourceURL != "https://code.example.com/palla" {
+		t.Errorf("set: SourceURL = %q, err = %v", c.SourceURL, err)
+	}
+	env["SOURCE_URL"] = "code.example.com/palla"
+	if _, err := Load(getenv(env)); err == nil || !strings.Contains(err.Error(), "SOURCE_URL") {
+		t.Errorf("no scheme: err = %v, want a SOURCE_URL error", err)
+	}
+}
+
 func TestLoadRejectsBadBase64(t *testing.T) {
 	for _, name := range []string{"TOKEN_ENCRYPTION_KEY", "COOKIE_SIGNING_KEY"} {
 		env := validEnv()

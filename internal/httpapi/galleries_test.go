@@ -91,6 +91,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pages.Landing = clientpage.DevLanding()
 	cookies := &auth.GalleryCookies{Key: []byte("0123456789abcdef0123456789abcdef")}
 	accounts := &account.Service{Q: q, Revoker: e.revoker, Media: store}
 	signIn := &google.SignIn{OAuth: google.NewOAuthConfig("id", "secret", testPublicURL.String())}

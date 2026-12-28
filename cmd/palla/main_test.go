@@ -276,12 +276,12 @@ func TestServeLifecycle(t *testing.T) {
 func TestClientAssetsWebDev(t *testing.T) {
 	built := fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}}
 
-	a, err := clientAssets(true, built)
-	if err != nil || !a.Dev {
-		t.Errorf("WEB_DEV with a build: assets = %+v, err = %v; want dev assets", a, err)
+	a, landing, err := clientAssets(true, built)
+	if err != nil || !a.Dev || !landing.Dev {
+		t.Errorf("WEB_DEV with a build: assets = %+v, %+v, err = %v; want dev assets", a, landing, err)
 	}
 	// Without WEB_DEV the build is used, so this manifest-less one is refused.
-	if _, err := clientAssets(false, built); err == nil {
+	if _, _, err := clientAssets(false, built); err == nil {
 		t.Error("no WEB_DEV with a broken build: err = nil, want the manifest error")
 	}
 }

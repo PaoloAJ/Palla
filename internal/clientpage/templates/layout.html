@@ -15,26 +15,30 @@
 <meta property="og:image" content="{{.}}">
 {{- end}}
 {{- end}}
-{{- if .Assets.Dev}}
-<script type="module" src="/@vite/client"></script>
-<script type="module" src="/src/client/main.ts"></script>
-{{- else}}
-{{- range .Assets.Preload}}
-<link rel="preload" href="{{.}}" as="font" type="font/woff2" crossorigin>
-{{- end}}
-{{- range .Assets.Styles}}
-<link rel="stylesheet" href="{{.}}">
-{{- end}}
-{{- range .Assets.Modules}}
-<link rel="modulepreload" href="{{.}}">
-{{- end}}
-{{- with .Assets.Script}}
-<script type="module" src="{{.}}"></script>
-{{- end}}
-{{- end}}
+{{- template "assets" .Assets}}
 </head>
 <body>
 {{template "content" .}}
 </body>
 </html>
 {{end}}
+
+{{define "assets"}}
+{{- if .Dev}}
+<script type="module" src="/@vite/client"></script>
+<script type="module" src="/{{.Entry}}"></script>
+{{- else}}
+{{- range .Preload}}
+<link rel="preload" href="{{.}}" as="font" type="font/woff2" crossorigin>
+{{- end}}
+{{- range .Styles}}
+<link rel="stylesheet" href="{{.}}">
+{{- end}}
+{{- range .Modules}}
+<link rel="modulepreload" href="{{.}}">
+{{- end}}
+{{- with .Script}}
+<script type="module" src="{{.}}"></script>
+{{- end}}
+{{- end}}
+{{- end}}

@@ -95,9 +95,16 @@ func New(d Deps) http.Handler {
 	// same 404.
 	engine.GET("/img/:photoId/:size", optionalUser(d.Sessions), d.serveImg)
 
-	// Client gallery pages, rendered on the server. The owner's session lets
+	// The landing page, the privacy policy and the client gallery pages,
+	// rendered on the server. The owner's session lets
 	// them past their own gallery's password.
 	if d.Client != nil {
+		home := func(c *gin.Context) {
+			_, signedIn := userFrom(c)
+			d.Client.Home(c.Writer, c.Request, signedIn)
+		}
+		engine.GET("/", optionalUser(d.Sessions), home)
+		engine.HEAD("/", optionalUser(d.Sessions), home)
 		engine.GET("/privacy", gin.WrapF(d.Client.Privacy))
 		engine.HEAD("/privacy", gin.WrapF(d.Client.Privacy))
 		viewer := optionalUser(d.Sessions)

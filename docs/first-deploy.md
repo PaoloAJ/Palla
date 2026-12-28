@@ -69,7 +69,8 @@ Then edit `/etc/palla/palla.env` on the server (`sudo nano /etc/palla/palla.env`
 - `PUBLIC_URL`: `https://<your hostname>`, without a trailing slash;
 - `LISTEN_ADDR`: leave it, unless something else on the server already uses port 8080 (`sudo ss -tlnp 'sport = :8080'`). Then pick a free one, such as `127.0.0.1:8090`; the deploy's health check follows it;
 - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: from step 1;
-- `CONTACT_EMAIL`: optional, shown on the public privacy page;
+- `CONTACT_EMAIL`: optional, shown on the landing and privacy pages;
+- `SOURCE_URL`: optional, the public address of the source code. Leave it empty while the repository is private, or the landing page links to a 404;
 - `TOKEN_ENCRYPTION_KEY` and `COOKIE_SIGNING_KEY`: a separate `openssl rand -base64 32` for each.
 
 Save a copy of this file in a password manager, away from the backups.

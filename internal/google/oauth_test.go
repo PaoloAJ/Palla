@@ -221,7 +221,7 @@ func TestStartRedirect(t *testing.T) {
 func TestCallbackHappyPath(t *testing.T) {
 	f := newSignInFixture(t)
 	rec := f.signIn(t)
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/" {
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/galleries" {
 		t.Fatalf("got %d → %q, body %s", rec.Code, rec.Header().Get("Location"), rec.Body)
 	}
 	if cookieNamed(rec, "palla_session") == nil {
@@ -246,7 +246,7 @@ func TestCallbackSecondSignIn(t *testing.T) {
 	f := newSignInFixture(t)
 	f.signIn(t)
 	rec := f.signIn(t)
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/" {
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/galleries" {
 		t.Fatalf("second sign-in: %d → %q", rec.Code, rec.Header().Get("Location"))
 	}
 	if f.creates.Load() != 1 {
@@ -287,7 +287,7 @@ func TestCallbackAccessDenied(t *testing.T) {
 	f := newSignInFixture(t)
 	state := f.start(t)
 	rec := f.callback("error=access_denied&state="+url.QueryEscape(state.Value), state)
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?auth_error=access_denied" {
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/galleries?auth_error=access_denied" {
 		t.Errorf("got %d → %q", rec.Code, rec.Header().Get("Location"))
 	}
 }
@@ -296,7 +296,7 @@ func TestCallbackNoRefreshTokenNew(t *testing.T) {
 	f := newSignInFixture(t)
 	f.setRefreshToken("")
 	rec := f.signIn(t)
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?auth_error=no_refresh_token" {
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/galleries?auth_error=no_refresh_token" {
 		t.Errorf("got %d → %q", rec.Code, rec.Header().Get("Location"))
 	}
 	if cookieNamed(rec, "palla_session") != nil {
@@ -309,7 +309,7 @@ func TestCallbackNoRefreshTokenExisting(t *testing.T) {
 	f.signIn(t)
 	f.setRefreshToken("")
 	rec := f.signIn(t)
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/" {
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/galleries" {
 		t.Fatalf("got %d → %q", rec.Code, rec.Header().Get("Location"))
 	}
 	if pt, _ := secret.Decrypt(testKey, f.credential(t).RefreshToken); string(pt) != "refresh-xyz" {
@@ -326,8 +326,8 @@ func TestCallbackNoRefreshTokenRevoked(t *testing.T) {
 	}
 	f.setRefreshToken("")
 	rec := f.signIn(t)
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?auth_error=no_refresh_token" {
-		t.Errorf("got %d → %q, want /?auth_error=no_refresh_token", rec.Code, rec.Header().Get("Location"))
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/galleries?auth_error=no_refresh_token" {
+		t.Errorf("got %d → %q, want /galleries?auth_error=no_refresh_token", rec.Code, rec.Header().Get("Location"))
 	}
 	if cookieNamed(rec, "palla_session") != nil {
 		t.Error("session started for a revoked credential")
@@ -341,7 +341,7 @@ func TestCallbackRevokedReactivatedByNewRefreshToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.setRefreshToken("refresh-new")
-	if rec := f.signIn(t); rec.Header().Get("Location") != "/" {
+	if rec := f.signIn(t); rec.Header().Get("Location") != "/galleries" {
 		t.Fatalf("Location = %q", rec.Header().Get("Location"))
 	}
 	if got := f.credential(t).Status; got != "active" {
@@ -353,7 +353,7 @@ func TestCallbackDriveScopeMissingNewUser(t *testing.T) {
 	f := newSignInFixture(t)
 	f.setScope("openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile")
 	rec := f.signIn(t)
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?auth_error=drive_access_required" {
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/galleries?auth_error=drive_access_required" {
 		t.Errorf("got %d → %q", rec.Code, rec.Header().Get("Location"))
 	}
 	if cookieNamed(rec, "palla_session") != nil {
@@ -370,7 +370,7 @@ func TestCallbackDriveScopeMissingKeepsWorkingToken(t *testing.T) {
 	f.setScope("openid https://www.googleapis.com/auth/userinfo.email")
 	f.setRefreshToken("refresh-without-drive")
 	rec := f.signIn(t)
-	if rec.Header().Get("Location") != "/?auth_error=drive_access_required" {
+	if rec.Header().Get("Location") != "/galleries?auth_error=drive_access_required" {
 		t.Fatalf("Location = %q", rec.Header().Get("Location"))
 	}
 	if pt, _ := secret.Decrypt(testKey, f.credential(t).RefreshToken); string(pt) != "refresh-xyz" {
@@ -382,7 +382,7 @@ func TestCallbackOtherGoogleError(t *testing.T) {
 	f := newSignInFixture(t)
 	state := f.start(t)
 	rec := f.callback("error=server_error&state="+url.QueryEscape(state.Value), state)
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?auth_error=google_error" {
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/galleries?auth_error=google_error" {
 		t.Errorf("got %d → %q", rec.Code, rec.Header().Get("Location"))
 	}
 	if c := cookieNamed(rec, "palla_oauth_state"); c == nil || c.MaxAge >= 0 {
@@ -410,8 +410,8 @@ func TestCallbackFailuresNeverStartSession(t *testing.T) {
 			f := newSignInFixture(t)
 			tc.setup(f)
 			rec := f.signIn(t)
-			if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?auth_error=sign_in_failed" {
-				t.Errorf("got %d → %q, want /?auth_error=sign_in_failed", rec.Code, rec.Header().Get("Location"))
+			if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/galleries?auth_error=sign_in_failed" {
+				t.Errorf("got %d → %q, want /galleries?auth_error=sign_in_failed", rec.Code, rec.Header().Get("Location"))
 			}
 			if cookieNamed(rec, "palla_session") != nil {
 				t.Error("session started despite the failure")
@@ -453,7 +453,7 @@ func TestCallbackEmailChangeKeepsAccount(t *testing.T) {
 	f.mu.Lock()
 	f.userinfoBody = `{"sub":"google-sub-1","email":"new@example.com","name":"Photo Grapher"}`
 	f.mu.Unlock()
-	if rec := f.signIn(t); rec.Header().Get("Location") != "/" {
+	if rec := f.signIn(t); rec.Header().Get("Location") != "/galleries" {
 		t.Fatalf("Location = %q", rec.Header().Get("Location"))
 	}
 	u, err := f.q.GetUser(context.Background(), first)
@@ -472,7 +472,7 @@ func TestCallbackRootFolderDeleted(t *testing.T) {
 	f.signIn(t)
 	f.folderGone.Store(true)
 	rec := f.signIn(t)
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/" {
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/galleries" {
 		t.Fatalf("got %d → %q", rec.Code, rec.Header().Get("Location"))
 	}
 	if f.creates.Load() != 2 {

@@ -130,7 +130,7 @@ export default function GallerySettingsPage() {
       setError(errorCode(err))
       return
     }
-    navigate('/')
+    navigate('/galleries')
   }
 
   const expired = gallery !== null && gallery.expiresAt !== null && new Date(gallery.expiresAt).getTime() <= Date.now()

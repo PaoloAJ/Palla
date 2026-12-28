@@ -122,7 +122,7 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	assets, err := clientAssets(cfg.WebDev, webFS)
+	assets, landing, err := clientAssets(cfg.WebDev, webFS)
 	if err != nil {
 		return err
 	}
@@ -137,6 +137,8 @@ func serve() error {
 		return err
 	}
 	pages.Contact = cfg.ContactEmail
+	pages.Source = cfg.SourceURL
+	pages.Landing = landing
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
@@ -167,11 +169,15 @@ func serve() error {
 // mode can't be inferred from the embed alone, because a build left over in
 // web/dist would make pages viewed through Vite ask for files only the Go
 // server has.
-func clientAssets(webDev bool, webFS fs.FS) (clientpage.Assets, error) {
+func clientAssets(webDev bool, webFS fs.FS) (gallery, landing clientpage.Assets, err error) {
 	if webDev {
-		return clientpage.Assets{Dev: true}, nil
+		return clientpage.Assets{Dev: true}, clientpage.DevLanding(), nil
 	}
-	return clientpage.LoadAssets(webFS)
+	if gallery, err = clientpage.LoadAssets(webFS); err != nil {
+		return gallery, landing, err
+	}
+	landing, err = clientpage.LoadLanding(webFS)
+	return gallery, landing, err
 }
 
 // geteuid is replaceable so tests can pretend to be root.
