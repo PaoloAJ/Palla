@@ -433,10 +433,21 @@ func TestStorageLimitOverHTTP(t *testing.T) {
 	big := append(append([]byte{}, jpegBody...), make([]byte, 200)...)
 	e.expect(t, e.do(e.owner, "PUT", "/api/photos/"+photoID+"/sizes/s", big), http.StatusForbidden, "storage_limit")
 
-	var me struct{ Storage struct{ Used, Limit int64 } }
+	var me struct {
+		Storage struct {
+			Used, Limit int64
+			Galleries   []struct {
+				ID, Title string
+				Used      int64
+			}
+		}
+	}
 	decode(t, e.do(e.owner, "GET", "/api/me", nil), &me)
 	if me.Storage.Used != 900 || me.Storage.Limit != 1000 {
 		t.Errorf("storage = %+v", me.Storage)
+	}
+	if gs := me.Storage.Galleries; len(gs) != 1 || gs[0].ID != g.ID || gs[0].Title != g.Title || gs[0].Used != 900 {
+		t.Errorf("storage by gallery = %+v", gs)
 	}
 }
 

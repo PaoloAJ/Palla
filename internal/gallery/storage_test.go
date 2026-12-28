@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 
@@ -216,5 +217,42 @@ func TestConcurrentCopiesShareTheLimit(t *testing.T) {
 	}
 	if n := used(t, f, f.owner.ID); stored != 2 || n != 800 {
 		t.Errorf("%d copies of 400 stored, %d used; want 2 and 800", stored, n)
+	}
+}
+
+func TestStorageByGallery(t *testing.T) {
+	f := newFixture(t, "root-1", false)
+	ctx := context.Background()
+	add := func(owner uuid.UUID, title string, copies ...int64) uuid.UUID {
+		t.Helper()
+		g, err := f.svc.Create(ctx, owner, title)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range copies {
+			in := validInput()
+			in.CopyBytes = n
+			if _, _, err := f.svc.RegisterPhoto(ctx, owner, g.ID, in, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return g.ID
+	}
+	small := add(f.owner.ID, "Small", 300)
+	add(f.owner.ID, "Empty")
+	big := add(f.owner.ID, "Big", 200, 700)
+	other := otherUser(t, f)
+	if err := f.q.UpsertCredential(ctx, db.UpsertCredentialParams{UserID: other.ID, RefreshToken: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
+	add(other.ID, "Someone else's", 5000)
+
+	got, err := f.svc.StorageByGallery(ctx, f.owner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []db.StorageByGalleryRow{{ID: big, Title: "Big", Used: 900}, {ID: small, Title: "Small", Used: 300}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }

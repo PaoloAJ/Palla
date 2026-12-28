@@ -97,6 +97,17 @@ FROM photos p
 JOIN galleries g ON g.id = p.gallery_id
 WHERE g.owner_id = sqlc.arg('owner_id') AND p.id <> sqlc.arg('except');
 
+-- name: StorageByGallery :many
+-- Disk space of each gallery's web copies, largest first, without the galleries
+-- that take none.
+SELECT g.id, g.title, SUM(p.copy_bytes)::bigint AS used
+FROM photos p
+JOIN galleries g ON g.id = p.gallery_id
+WHERE g.owner_id = $1
+GROUP BY g.id
+HAVING SUM(p.copy_bytes) > 0
+ORDER BY used DESC, g.title, g.id;
+
 -- name: SetCopyBytes :exec
 UPDATE photos SET copy_bytes = sqlc.arg('copy_bytes')::bigint WHERE id = sqlc.arg('id');
 

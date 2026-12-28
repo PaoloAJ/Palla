@@ -39,6 +39,12 @@ func (s *Service) Storage(ctx context.Context, ownerID uuid.UUID) (Storage, erro
 	return Storage{Used: used, Limit: limit}, err
 }
 
+// StorageByGallery returns what each of the owner's galleries takes, largest
+// first, without the ones that take nothing.
+func (s *Service) StorageByGallery(ctx context.Context, ownerID uuid.UUID) ([]db.StorageByGalleryRow, error) {
+	return s.Q.StorageByGallery(ctx, ownerID)
+}
+
 // limitFor is the owner's storage limit; zero means none.
 func (s *Service) limitFor(ctx context.Context, ownerID uuid.UUID) (int64, error) {
 	if s.StorageLimit <= 0 {
