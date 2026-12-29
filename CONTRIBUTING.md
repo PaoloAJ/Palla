@@ -2,7 +2,7 @@
 
 Bug reports and pull requests are welcome. For anything bigger than a small fix, open an issue first so we can agree on the approach.
 
-Found a security problem? Don't open a public issue. Write to the contact address at the bottom of [palla.anilov.dev](https://palla.anilov.dev).
+Found a security problem? Don't open a public issue. [Report it privately on GitHub](https://github.com/PaoloAJ/Palla/security/advisories/new), or write to the contact address at the bottom of [palla.anilov.dev](https://palla.anilov.dev).
 
 ## Set up
 
