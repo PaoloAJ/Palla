@@ -121,16 +121,115 @@ a.button:hover {
   padding-top: 28px;
 }
 
+/* Signing in */
+
 .sign-in {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
+  gap: 48px clamp(48px, 8vw, 120px);
+  max-width: 1240px;
+  margin-inline: auto;
+  padding-top: 44px;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+
+.sign-in p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.sign-in h2,
+.sign-in h3 {
+  margin: 0;
+  font: inherit;
+  font-weight: 500;
+}
+
+.sign-in ol,
+.sign-in ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sign-in-start {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 24px;
+  max-width: 32rem;
 }
 
-.sign-in p {
-  max-width: 32rem;
-  margin: 0;
+.sign-in-start .page-title {
+  text-wrap: balance;
+}
+
+.sign-in-lead {
+  font-size: 1.1875rem;
+}
+
+.sign-in-clients {
+  padding-top: 16px;
+}
+
+.google-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 24px;
+  border: 1px solid #747775;
+  background: #ffffff;
+  color: #1f1f1f;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+:root[data-theme='dark'] .google-button {
+  border-color: #8e918f;
+  background: #131314;
+  color: #e3e3e3;
+}
+
+.google-button:hover {
+  text-decoration: underline;
+}
+
+.sign-in section h2 {
+  padding-bottom: 14px;
+}
+
+.sign-in-steps {
+  counter-reset: step;
+}
+
+.sign-in-steps li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  padding-block: 18px;
+  border-top: 1px solid var(--line);
+  counter-increment: step;
+}
+
+.sign-in-steps li::before {
+  content: counter(step);
+  color: var(--ink-2);
+}
+
+.sign-in-access {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 24px 32px;
+  margin-bottom: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.sign-in-access li {
+  padding-top: 6px;
+  color: var(--ink-2);
 }
 
 /* The gallery list */
@@ -786,6 +885,19 @@ a.button:hover {
 
   .storage-bar {
     grid-area: 2 / 1 / auto / -1;
+  }
+
+  .sign-in {
+    gap: 36px;
+    padding-top: 0;
+  }
+
+  .sign-in-lead {
+    font-size: inherit;
+  }
+
+  .google-button {
+    width: 100%;
   }
 
   /* The main action of the page, in reach of a thumb. */

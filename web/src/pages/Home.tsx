@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Me } from '../api/types'
 import AppHeader from '../components/AppHeader'
+import SignIn from '../components/SignIn'
 import Dashboard from './Dashboard'
 
 const authErrors: Record<string, string> = {
@@ -29,27 +30,17 @@ export default function Home() {
   }, [])
 
   const me = state.status === 'ready' ? state.me : null
+  const signedOut = state.status === 'ready' && me === null
+  const message = authError && (authErrors[authError] ?? authErrors.sign_in_failed)
 
   return (
     <>
       <AppHeader signedIn={me !== null} />
       <main className="page">
-        {authError && <p role="alert">{authErrors[authError] ?? authErrors.sign_in_failed}</p>}
         {state.status === 'loading' && <p className="muted">Loading…</p>}
+        {state.status !== 'loading' && !signedOut && message && <p role="alert">{message}</p>}
         {state.status === 'error' && <p role="alert">Couldn't reach the server.</p>}
-        {state.status === 'ready' && me === null && (
-          <div className="sign-in">
-            <h1 className="page-title">Your galleries</h1>
-            <p>
-              Palla is for photographers: upload your photos, then send clients a private gallery where they pick favorites and
-              download. The originals stay in your own Google Drive.
-            </p>
-            <a className="button" href="/auth/google">
-              Sign in with Google
-            </a>
-            <a href="/privacy">Privacy policy</a>
-          </div>
-        )}
+        {signedOut && <SignIn message={message} driveLeftOff={authError === 'drive_access_required'} />}
         {me !== null && <Dashboard />}
       </main>
     </>
