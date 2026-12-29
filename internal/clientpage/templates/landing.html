@@ -20,7 +20,7 @@
 <header class="wide bar">
 <a class="wordmark" href="/">Palla</a>
 <span id="theme"></span>
-{{if .SignedIn}}<a href="/galleries">Your galleries</a>{{else}}<a href="/auth/google">Sign in</a>{{end}}
+{{if .SignedIn}}<a href="/galleries">Your galleries</a>{{else}}<a href="/galleries">Sign in</a>{{end}}
 </header>
 <main>
 <section class="wide pair intro">
@@ -102,4 +102,4 @@
 </html>
 {{end}}
 
-{{define "start"}}{{if .SignedIn}}<a class="start" href="/galleries">Open your galleries</a>{{else}}<a class="start" href="/auth/google">Sign in with Google</a>{{end}}{{end}}
+{{define "start"}}{{if .SignedIn}}<a class="start" href="/galleries">Open your galleries</a>{{else}}<a class="start" href="/galleries">Sign in or sign up</a>{{end}}{{end}}

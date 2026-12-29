@@ -214,7 +214,7 @@ Every query on photographer data is scoped by `owner_id`; every client query is 
 ## 8. Key flows
 
 ### 8.1 Photographer sign-in
-1. `/auth/google` → Google consent with `openid email profile drive.file`, `access_type=offline`, `prompt=consent` on first link.
+1. Signed out, `/galleries` explains what signing in does; the landing page's buttons lead there. Its button opens `/auth/google` → Google consent with `openid email profile drive.file`, `access_type=offline`, `prompt=consent` on first link.
 2. Callback exchanges the code, upserts `users`, stores the encrypted refresh token, and creates the `Palla` root folder in Drive if missing.
 3. Sets an `HttpOnly; Secure; SameSite=Lax` session cookie and redirects to `/galleries`. A sign-in that fails lands there too, with `?auth_error=` saying why.
 

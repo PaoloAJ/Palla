@@ -75,14 +75,20 @@ func TestPrivacyIsPublic(t *testing.T) {
 }
 
 // The landing page is at / for everyone; a signed-in photographer gets a way
-// to their galleries in place of the sign-in links. The app itself starts at
-// /galleries.
+// to their galleries in place of the sign-in links. Both lead to /galleries,
+// which explains signing in before it sends anyone to Google.
 func TestLandingPage(t *testing.T) {
 	e := newEnv(t)
 	rec := e.do(nil, "GET", "/", nil)
 	expectPage(t, rec, http.StatusOK, "Send the photos.")
-	if body := rec.Body.String(); !strings.Contains(body, `href="/auth/google"`) || strings.Contains(body, `href="/galleries"`) {
-		t.Error("signed out: want the sign-in links and none to /galleries")
+	body := rec.Body.String()
+	for _, want := range []string{`<a href="/galleries">Sign in</a>`, `href="/galleries">Sign in or sign up</a>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("signed out: the page is missing %s", want)
+		}
+	}
+	if strings.Contains(body, "/auth/google") || strings.Contains(body, "our galleries</a>") {
+		t.Error("signed out: want no link straight to Google and none that speaks of your galleries")
 	}
 	if got := rec.Header().Get("X-Robots-Tag"); got != "" {
 		t.Errorf("X-Robots-Tag = %q; search engines may list the landing page", got)
@@ -91,9 +97,9 @@ func TestLandingPage(t *testing.T) {
 		t.Errorf("Cache-Control = %q; the page depends on who asks", got)
 	}
 
-	body := e.do(e.owner, "GET", "/", nil).Body.String()
-	if !strings.Contains(body, `href="/galleries"`) || strings.Contains(body, "/auth/google") {
-		t.Error("signed in: want links to /galleries and none to sign in")
+	body = e.do(e.owner, "GET", "/", nil).Body.String()
+	if !strings.Contains(body, `<a href="/galleries">Your galleries</a>`) || strings.Contains(body, ">Sign in") {
+		t.Error("signed in: want links to the galleries and none to sign in")
 	}
 
 	rec = e.do(nil, "HEAD", "/", nil)
