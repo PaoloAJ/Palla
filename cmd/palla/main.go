@@ -211,7 +211,7 @@ func mediaRebuild(args []string) int {
 		galleryID = &id
 	}
 	if geteuid() == 0 {
-		fmt.Fprintln(os.Stderr, "palla: refusing to rebuild media as root: the copies would not be readable by the palla user. Run it as palla (see the README).")
+		fmt.Fprintln(os.Stderr, "palla: refusing to rebuild media as root: the copies would not be readable by the palla user. Run it as palla (see docs/self-hosting.md).")
 		return 1
 	}
 	rep, err := runRebuild(galleryID)
