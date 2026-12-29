@@ -268,7 +268,7 @@ Client enters an email once per gallery (trimmed, lowercased, not verified in v1
 - Photographer deletes their account (typing their email to confirm) → revoke the Google token (a failure is logged and the delete continues), delete all their rows (cascades) and media, end the session; leave their Drive untouched.
 
 ### 8.8 Rebuilding copies
-`palla media rebuild [--gallery <id>]` (a subcommand of the same binary) downloads originals from Drive and regenerates the web-sized copies. Used after a disk loss or when sizes/quality change. This is why the media directory doesn't need backing up. It also refreshes each photo's width, height and `taken_at` from the original (EXIF `DateTimeOriginal` as wall clock, see §7), so run it once after the first M4 deploy to fix older photos. Run it as `sudo systemd-run --uid=palla --gid=palla -p EnvironmentFile=/etc/palla/palla.env --pty --wait /usr/local/bin/palla media rebuild [--gallery <id>]`: the env file is loaded only by systemd, so a plain `sudo -u palla palla media rebuild` has no configuration, and the command refuses to run as root (the copies would be unreadable by `palla serve`). A config or database setup failure prints only the error and exits 1, with no report line. Copies match the browser's: sizes `s` 400, `t` 800, `m` 1600, `l` 2560 on the long edge, never upscaled, JPEG quality 82 (90 for `l`), EXIF orientation applied, transparent pixels painted white. An RGB color profile in the original (Adobe RGB, Display P3) is carried into the copies, because Go's encoder drops it and the colors would shift; the browser converts to sRGB instead. An original over 200 MB is refused. A trashed original marks the photo `missing` and the run continues; photographers whose Google access is revoked are skipped; the command exits non-zero if anything failed. Peak memory is about 500 MB on 24 MP originals, 650 MB on 45 MP and 1.2 GB at the 150 MP cap: only the large copy is scaled from the original, the smaller ones come from it, and memory is returned between photos.
+`palla media rebuild [--gallery <id>]` (a subcommand of the same binary) downloads originals from Drive and regenerates the web-sized copies. Used after a disk loss or when sizes/quality change. This is why the media directory doesn't need backing up. It also refreshes each photo's width, height and `taken_at` from the original (EXIF `DateTimeOriginal` as wall clock, see §7). Run it as `sudo systemd-run --uid=palla --gid=palla -p EnvironmentFile=/etc/palla/palla.env --pty --wait /usr/local/bin/palla media rebuild [--gallery <id>]`: the env file is loaded only by systemd, so a plain `sudo -u palla palla media rebuild` has no configuration, and the command refuses to run as root (the copies would be unreadable by `palla serve`). A config or database setup failure prints only the error and exits 1, with no report line. Copies match the browser's: sizes `s` 400, `t` 800, `m` 1600, `l` 2560 on the long edge, never upscaled, JPEG quality 82 (90 for `l`), EXIF orientation applied, transparent pixels painted white. An RGB color profile in the original (Adobe RGB, Display P3) is carried into the copies, because Go's encoder drops it and the colors would shift; the browser converts to sRGB instead. An original over 200 MB is refused. A trashed original marks the photo `missing` and the run continues; photographers whose Google access is revoked are skipped; the command exits non-zero if anything failed. Peak memory is about 500 MB on 24 MP originals, 650 MB on 45 MP and 1.2 GB at the 150 MP cap: only the large copy is scaled from the original, the smaller ones come from it, and memory is returned between photos.
 
 ## 9. Security
 
@@ -313,7 +313,7 @@ Decided: the `palla` binary runs under **systemd** on the home Debian server, Po
 | Database | Postgres 17, database + role `palla`, localhost only |
 | Tunnel | `cloudflared` service; public hostname `gallery.<domain>` → `http://127.0.0.1:8080` |
 
-**One-time setup:** copy `deploy/` and `scripts/` to the server and run `sudo LAN_CIDR=<lan>/<bits> scripts/server-setup.sh` (`LAN_CIDR` is the network SSH is allowed from, e.g. `192.168.1.0/24`). It installs `postgresql` and `cloudflared`, creates the `palla` user, database and role, creates `/etc/palla` with a starting env file, installs the unit files, enables `palla-backup.timer`, `ufw` (deny all inbound, allow SSH from the LAN only) and `unattended-upgrades`. Optional `BACKUP_DIR=<path>` moves backups off the default. It is safe to run again; `deploy.sh` doesn't refresh unit files, so re-run it whenever the units change. [first-deploy.md](first-deploy.md) is the step-by-step checklist.
+**One-time setup:** copy `deploy/` and `scripts/` to the server and run `sudo LAN_CIDR=<lan>/<bits> scripts/server-setup.sh` (`LAN_CIDR` is the network SSH is allowed from, e.g. `192.168.1.0/24`). It installs `postgresql` and `cloudflared`, creates the `palla` user, database and role, creates `/etc/palla` with a starting env file, installs the unit files, enables `palla-backup.timer`, `ufw` (deny all inbound, allow SSH from the LAN only) and `unattended-upgrades`. Optional `BACKUP_DIR=<path>` moves backups off the default. It is safe to run again; `deploy.sh` doesn't refresh unit files, so re-run it whenever the units change. [self-hosting.md](self-hosting.md) goes through it step by step.
 
 **Google consent screen:** production needs its publishing status set to "In production". In "Testing", Google expires refresh tokens after 7 days, which would disconnect every photographer weekly.
 
@@ -321,7 +321,7 @@ Decided: the `palla` binary runs under **systemd** on the home Debian server, Po
 
 **Deploys** (`scripts/deploy.sh`, run from the Mac): build the web app → `CGO_ENABLED=0 GOOS=linux GOARCH=<server arch> go build` → `scp` the binary, `backup.sh` and `deploy-remote.sh` into a private temporary directory on the server (removed afterwards) → run `deploy-remote.sh` there with sudo: move the current one to `palla.prev`, swap the new one in → `systemctl restart palla`. It first installs `backup.sh` to `/usr/local/lib/palla/` and takes a backup (`systemctl start palla-backup`); if that fails, the deploy stops before touching the binary. After the restart it polls `/healthz` on the port from `LISTEN_ADDR` for up to 20 s, counting it only while the `palla` process holds that port (another site on a shared server could answer too); if that fails, it swaps `palla.prev` back, restarts and exits 1. Usage: `scripts/deploy.sh <ssh-host> [amd64|arm64]` or `make deploy HOST=<ssh-host> ARCH=<arch>`. Migrations run on start. Rollback = swap `palla.prev` back and restart.
 
-**Migrations stay additive within a release:** no drops or renames until a release whose code no longer uses the column. goose lets an older binary start against a newer schema, so `palla.prev` rollback keeps working. M4's `00004` only adds `photos.missing_checked_at` and an index. All dependencies are pure Go, so cross-compiling from the Mac needs no C toolchain.
+**Migrations stay additive within a release:** no drops or renames until a release whose code no longer uses the column. goose lets an older binary start against a newer schema, so `palla.prev` rollback keeps working. All dependencies are pure Go, so cross-compiling from the Mac needs no C toolchain.
 
 ### Networking
 - `palla` listens on `127.0.0.1:8080` only. No router port forwarding.
@@ -353,9 +353,9 @@ Decided: the `palla` binary runs under **systemd** on the home Debian server, Po
 ```
 palla/
   README.md
+  CONTRIBUTING.md          tests, checks, how changes get merged
   docs/architecture.md
-  docs/handoff.md          dated snapshot: progress, decisions, open items
-  docs/first-deploy.md     checklist for the first deploy
+  docs/self-hosting.md     setting up and running a server
   go.mod
   Makefile                 dev, build, test, deploy shortcuts
   cmd/palla/               main: `palla serve`, `palla media rebuild`
@@ -399,10 +399,4 @@ The API contract between `web/` and the Go server is plain JSON; request/respons
 - Print/digital store, custom domains, branding, video.
 - HEIC/RAW support via server-side processing.
 - A CDN in front of the server if client traffic outgrows its connection.
-
-## 13. Left to the builder
-
-- Exact UI layout and visual design.
-- Thumbnail sizes/quality tuning, upload concurrency, chunk size.
-- Rate-limit thresholds and session lengths.
-- Whether visitor email for favorites gets verified later.
+- Checking that the email a client gives for favorites is theirs.

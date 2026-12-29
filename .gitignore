@@ -1,9 +1,9 @@
-# Local planning notes
-docs/superpowers/
+# Private notes
+/notes/
 
 # Local config and data
-.env
-.env.local
+.env*
+!.env.local.example
 .data/
 
 # Build output
