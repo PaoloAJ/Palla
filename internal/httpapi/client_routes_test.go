@@ -82,7 +82,7 @@ func TestLandingPage(t *testing.T) {
 	rec := e.do(nil, "GET", "/", nil)
 	expectPage(t, rec, http.StatusOK, "Send the photos.")
 	body := rec.Body.String()
-	for _, want := range []string{`<a href="/galleries">Sign in</a>`, `href="/galleries">Sign in or sign up</a>`} {
+	for _, want := range []string{`<a href="/galleries">Sign in</a>`, `href="/galleries">Get started</a>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("signed out: the page is missing %s", want)
 		}
